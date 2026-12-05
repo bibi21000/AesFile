@@ -13,7 +13,7 @@ __all__ = ["AesCryptor", "AesFile", "open"]
 
 from cofferfile import EncryptFile, Cryptor, _open_t
 from cofferfile import WRITE_BUFFER_SIZE, CHUNK_SIZE, READ, WRITE, APPEND, EXCLUSIVE # noqa F401
-from cofferfile.decorator import reify
+from cofferfile.decorator import reify_class
 
 class AesFile(EncryptFile):
     """
@@ -63,21 +63,21 @@ class AesFile(EncryptFile):
 
 class AesCryptor(Cryptor):
 
-    @reify
+    @reify_class
     def _imp_Crypto_Cipher_AES(cls):
         """Lazy loader for Crypto.Cipher.AES"""
         import importlib
         return importlib.import_module('Crypto.Cipher.AES')
 
     @classmethod
-    @reify
+    @reify_class
     def _imp_Crypto_Protocol_KDF(cls):
         """Lazy loader for Crypto.Protocol.KDF"""
         import importlib
         return importlib.import_module('Crypto.Protocol.KDF')
 
     @classmethod
-    @reify
+    @reify_class
     def _imp_Crypto_Random(cls):
         """Lazy loader for Crypto.Random"""
         import importlib
