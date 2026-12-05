@@ -5,6 +5,7 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import tarfile
+
 from cofferfile import _open_cls
 
 from . import APPEND, CHUNK_SIZE, EXCLUSIVE, READ, WRITE  # noqa F401
