@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """ Fast and furious AesFile interface.
 It uses the multithreaded ZSTD compressor.
 
@@ -7,11 +6,11 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import pyzstd
-from pyzstd import CParameter, DParameter # noqa F401
-
 from cofferfile import _open_cls
 from cofferfile.zstd import clean_level_or_option
-from . import CHUNK_SIZE, READ, WRITE, APPEND, EXCLUSIVE # noqa F401
+from pyzstd import CParameter, DParameter  # noqa F401
+
+from . import APPEND, CHUNK_SIZE, EXCLUSIVE, READ, WRITE  # noqa F401
 from . import AesFile as _AesFile
 
 

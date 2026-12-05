@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """
 
 .. include:: ../README.md
@@ -11,8 +10,17 @@ __email__ = 'bibi21000@gmail.com'
 
 __all__ = ["AesCryptor", "AesFile", "open"]
 
-from cofferfile import EncryptFile, Cryptor, _open_t
-from cofferfile import WRITE_BUFFER_SIZE, CHUNK_SIZE, READ, WRITE, APPEND, EXCLUSIVE # noqa F401
+from cofferfile import (  # noqa F401
+    APPEND,
+    CHUNK_SIZE,
+    EXCLUSIVE,
+    READ,
+    WRITE,
+    WRITE_BUFFER_SIZE,
+    Cryptor,
+    EncryptFile,
+    _open_t,
+)
 from cofferfile.decorator import reify_class
 
 class AesFile(EncryptFile):
@@ -86,7 +94,7 @@ class AesCryptor(Cryptor):
     def __init__(self, aes_key=None, **kwargs):
         super().__init__(**kwargs)
         if aes_key is None:
-            raise ValueError("Invalid aes_key: {!r}".format(aes_key))
+            raise ValueError(f"Invalid aes_key: {aes_key!r}")
         self.aes_key = aes_key
 
     @classmethod
