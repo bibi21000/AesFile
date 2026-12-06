@@ -213,7 +213,7 @@ workflows:
           requires: [lint]
           matrix:
             parameters:
-              python-version: ["3.9", "3.10", "3.11", "3.12"]
+              python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
       - audit:
           requires: [lint]
       - build:

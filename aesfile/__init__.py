@@ -21,7 +21,7 @@ from cofferfile import (  # noqa F401
     EncryptFile,
     _open_t,
 )
-from cofferfile.decorator import reify_class
+from cofferfile.decorator import reify
 
 class AesFile(EncryptFile):
     """
@@ -71,21 +71,21 @@ class AesFile(EncryptFile):
 
 class AesCryptor(Cryptor):
 
-    @reify_class
+    @reify
     def _imp_Crypto_Cipher_AES(cls):
         """Lazy loader for Crypto.Cipher.AES"""
         import importlib
         return importlib.import_module('Crypto.Cipher.AES')
 
     @classmethod
-    @reify_class
+    @reify
     def _imp_Crypto_Protocol_KDF(cls):
         """Lazy loader for Crypto.Protocol.KDF"""
         import importlib
         return importlib.import_module('Crypto.Protocol.KDF')
 
     @classmethod
-    @reify_class
+    @reify
     def _imp_Crypto_Random(cls):
         """Lazy loader for Crypto.Random"""
         import importlib
