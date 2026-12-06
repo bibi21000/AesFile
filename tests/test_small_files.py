@@ -34,7 +34,7 @@ class TarZstdAesFile(_TarZstdAesFile):
 def test_tar(random_path, fcls, size, nb):
 
     params = {
-        'aes_key': get_random_bytes(16),
+        'aes_key': get_random_bytes(32),
     }
     dataf = os.path.join(random_path, 'test.frnt')
     time_start = time.time()
@@ -45,16 +45,16 @@ def test_tar(random_path, fcls, size, nb):
         ff.write(data1)
     with fcls(dataf, mode='w', **params) as ff:
         for i in range(nb):
-            ff.add(data1f, "%s-%s"%(i, data1f))
+            ff.add(data1f, "%s-file.data"%i)
             file_size += os.path.getsize(data1f)
     time_write = time.time()
     with fcls(dataf, "r", **params) as ff:
-        ff.extractall('extract_tar')
+        ff.extractall(os.path.join(random_path, 'extract_tar'), filter='data')
     time_read = time.time()
     # ~ assert data == datar
     comp_size = os.path.getsize(dataf)
     for i in range(nb):
-        with open(os.path.join('extract_tar', "%s-%s"%(i, data1f)),'rb') as ff:
+        with open(os.path.join(random_path, 'extract_tar', "%s-file.data"%i),'rb') as ff:
             data1r = ff.read()
             assert data1 == data1r
 

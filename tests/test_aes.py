@@ -25,7 +25,7 @@ import pytest
     ])
 def test_buffer_aes_file(random_path, random_name, chunk_size, file_size):
 
-    key = get_random_bytes(16)
+    key = get_random_bytes(32)
     iv = b'Sixteen byte key'
 
     data = randbytes(file_size)
@@ -58,7 +58,7 @@ def test_buffer_aes_file(random_path, random_name, chunk_size, file_size):
     ])
 def test_buffer_aes_open(random_path, random_name, chunk_size, file_size):
 
-    key = get_random_bytes(16)
+    key = get_random_bytes(32)
     iv = b'Sixteen byte key'
 
     data = randbytes(file_size)
@@ -85,7 +85,7 @@ def test_buffer_aes_open(random_path, random_name, chunk_size, file_size):
 
 
 def test_bad(random_path, random_name):
-    key = get_random_bytes(16)
+    key = get_random_bytes(32)
     iv = b'Sixteen byte key'
     data = randbytes(128)
     dataf = os.path.join(random_path, 'test_bad_%s.frnt'%random_name)

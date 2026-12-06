@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- AesCryptor.derive now derives a 32-byte key by default.
+- derive now uses N=2**17 by default
+
 ### Removed
 
 

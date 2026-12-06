@@ -96,9 +96,18 @@ class AesCryptor(Cryptor):
         self.aes_key = aes_key
 
     @classmethod
-    def derive(self, password, salt=None, key_len=16, N=2 ** 14, r=8, p=1, num_keys=1):
+    def derive(self, password, salt=None, key_len=32, N=2 ** 17, r=8, p=1, num_keys=1):
         """Derive a key from password (experimental)
         See https://pycryptodome.readthedocs.io/en/latest/src/protocol/kdf.html#scrypt
+
+        The default key_len is 32 bytes (AES-256). Previous versions used 16 bytes
+        (AES-128): use key_len=16 to derive again the key of an existing file.
+        key_len must be 16, 24 or 32 to be usable as an AES key.
+
+        The default cost is N=2**17, r=8, p=1 (128 MiB, OWASP recommendation).
+        Previous versions used N=2**14: use N=2 ** 14 to derive again the key of
+        an existing file. N, r, p and the salt must be the same to get the same key:
+        keep them with the encrypted data.
         """
         if salt is None:
             salt = self._imp_Crypto_Random.get_random_bytes(16)

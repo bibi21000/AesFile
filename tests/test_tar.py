@@ -25,7 +25,7 @@ from unittest import mock
     ])
 def test_buffer_aes_file(random_path, random_name, chunk_size, file_size):
 
-    key = get_random_bytes(16)
+    key = get_random_bytes(32)
 
     dataf = os.path.join(random_path, random_name)
 
@@ -65,7 +65,7 @@ def test_buffer_aes_file(random_path, random_name, chunk_size, file_size):
     ])
 def test_buffer_aes_open(random_path, random_name, chunk_size, file_size):
 
-    key = get_random_bytes(16)
+    key = get_random_bytes(32)
 
     dataf = os.path.join(random_path, random_name)
 
@@ -97,7 +97,7 @@ def test_buffer_aes_open(random_path, random_name, chunk_size, file_size):
         assert data2 == ff.read()
 
 def test_bad(random_path, random_name):
-    key = get_random_bytes(16)
+    key = get_random_bytes(32)
     data = randbytes(128)
     dataf = os.path.join(random_path, 'test_bad_%s.frnt'%random_name)
     dataok = os.path.join(random_path, 'test_ok_%s.frnt'%random_name)
