@@ -104,11 +104,11 @@ class AesCryptor(Cryptor):
     KDF_PROFILES = KdfProfiles({
         # Frozen profiles: never edit one, add a new one (see docs/UPGRADING.md).
         # 1: first releases (AES-128, 16 MiB).
-        1: dict(key_len=16, N=2 ** 14, r=8, p=1, salt_len=16),
+        1: {'key_len': 16, 'N': 2 ** 14, 'r': 8, 'p': 1, 'salt_len': 16},
         # 2: AES-256, OWASP minimum for scrypt (128 MiB).
-        2: dict(key_len=32, N=2 ** 17, r=8, p=1, salt_len=16),
+        2: {'key_len': 32, 'N': 2 ** 17, 'r': 8, 'p': 1, 'salt_len': 16},
         # 3: double the memory and the time (256 MiB).
-        3: dict(key_len=32, N=2 ** 18, r=8, p=1, salt_len=16),
+        3: {'key_len': 32, 'N': 2 ** 18, 'r': 8, 'p': 1, 'salt_len': 16},
     }, default=3)
 
     @classmethod
