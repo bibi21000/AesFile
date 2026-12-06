@@ -77,14 +77,12 @@ class AesCryptor(Cryptor):
         import importlib
         return importlib.import_module('Crypto.Cipher.AES')
 
-    @classmethod
     @reify
     def _imp_Crypto_Protocol_KDF(cls):
         """Lazy loader for Crypto.Protocol.KDF"""
         import importlib
         return importlib.import_module('Crypto.Protocol.KDF')
 
-    @classmethod
     @reify
     def _imp_Crypto_Random(cls):
         """Lazy loader for Crypto.Random"""
