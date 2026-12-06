@@ -22,6 +22,7 @@ def test_cryptor(random_path, random_name):
     cryptor = Cryptor(aes_key=key)
     derive = cryptor.derive('test', **FAST)
 
+@pytest.mark.xdist_group('heavy-kdf')
 def test_cryptor_class(random_path, random_name):
     derive = Cryptor.derive('test')
     with pytest.raises(TypeError):
@@ -47,6 +48,7 @@ def test_cryptor_derive(random_path, random_name):
     uncrypted = crypt2._decrypt(crypted)
     assert uncrypted == text
 
+@pytest.mark.xdist_group('heavy-kdf')
 def test_cryptor_derive_default_aes256():
     """The default derived key is 32 bytes: AES-256"""
     salt, key = Cryptor.derive('test')
@@ -66,6 +68,7 @@ def test_cryptor_derive_key_len(key_len):
     crypt = Cryptor(aes_key=key)
     assert crypt._decrypt(crypt._encrypt(b'data')) == b'data'
 
+@pytest.mark.xdist_group('heavy-kdf')
 def test_cryptor_derive_default_cost():
     """The default cost is scrypt N=2**18 (profile 3). The costs of the previous
     versions stay reachable: N=2**17 (profile 2), N=2**14 (profile 1)"""
@@ -78,6 +81,7 @@ def test_cryptor_derive_default_cost():
     assert key != key14
 
 
+@pytest.mark.xdist_group('heavy-kdf')
 def test_cryptor_derive_profiles():
     """Each frozen profile gives the same key as its explicit parameters"""
     salt = b'0' * 32
