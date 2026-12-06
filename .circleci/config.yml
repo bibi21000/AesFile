@@ -86,7 +86,7 @@ jobs:
           name: pytest (with coverage)
           command: |
             pytest -n auto --ignore=tests/test_benchmark.py \
-              --cov-report xml \
+              --cov-report xml --random-order \
               --junitxml=test-results/pytest/junit.xml -o junit_family=legacy
       # Feeds the "Tests" tab of the job and the test insights of CircleCI.
       - store_test_results:
