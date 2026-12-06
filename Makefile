@@ -10,11 +10,12 @@ VERSION := $(shell grep -m 1 version pyproject.toml | tr -s ' ' | tr -d '"' | tr
 
 venv:
 	${PYTHON} -m venv venv
-	./venv/bin/pip install .
-	./venv/bin/pip install .[test]
-	./venv/bin/pip install .[zstd]
-	./venv/bin/pip install .[build]
-	./venv/bin/pip install .[doc]
+	./venv/bin/pip install -e ../CofferFile
+	./venv/bin/pip install -e .
+	./venv/bin/pip install -e .[test]
+	./venv/bin/pip install -e .[zstd]
+	./venv/bin/pip install -e .[build]
+	./venv/bin/pip install -e .[doc]
 
 build:
 	rm -rf dist

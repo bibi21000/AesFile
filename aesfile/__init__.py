@@ -22,6 +22,7 @@ from cofferfile import (  # noqa F401
     _open_t,
 )
 from cofferfile.decorator import reify
+from cofferfile.kdf import KdfProfiles
 
 class AesFile(EncryptFile):
     """
@@ -31,7 +32,7 @@ class AesFile(EncryptFile):
 
     def __init__(self, filename=None, mode=None, fileobj=None,
             chunk_size=CHUNK_SIZE, write_buffer_size=WRITE_BUFFER_SIZE,
-            aes_key=None,
+            aes_key=None, format_version=None, allow_legacy=True,
         ):
         """Constructor for the AesFile class.
 
@@ -62,7 +63,8 @@ class AesFile(EncryptFile):
         """
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             chunk_size=chunk_size, write_buffer_size=write_buffer_size,
-            cryptor='aes', aes_key=aes_key)
+            cryptor='aes', aes_key=aes_key,
+            format_version=format_version, allow_legacy=allow_legacy)
 
     def __repr__(self):
         s = repr(self.myfileobj)
@@ -93,26 +95,44 @@ class AesCryptor(Cryptor):
         super().__init__(**kwargs)
         if aes_key is None:
             raise ValueError(f"Invalid aes_key: {aes_key!r}")
+        # Fail now, not at the first chunk : the file is already open (and
+        # truncated in write mode) by then. The key itself is never echoed.
+        if not isinstance(aes_key, (bytes, bytearray, memoryview)) or len(aes_key) not in (16, 24, 32):
+            raise ValueError("Invalid aes_key: must be 16, 24 or 32 bytes")
         self.aes_key = aes_key
 
+    KDF_PROFILES = KdfProfiles({
+        # Frozen profiles: never edit one, add a new one (see docs/UPGRADING.md).
+        # 1: first releases (AES-128, 16 MiB).
+        1: dict(key_len=16, N=2 ** 14, r=8, p=1, salt_len=16),
+        # 2: AES-256, OWASP minimum for scrypt (128 MiB).
+        2: dict(key_len=32, N=2 ** 17, r=8, p=1, salt_len=16),
+        # 3: double the memory and the time (256 MiB).
+        3: dict(key_len=32, N=2 ** 18, r=8, p=1, salt_len=16),
+    }, default=3)
+
     @classmethod
-    def derive(self, password, salt=None, key_len=32, N=2 ** 17, r=8, p=1, num_keys=1):
+    def derive(cls, password, salt=None, key_len=None, N=None, r=None, p=None,
+            num_keys=1, *, profile=None):
         """Derive a key from password (experimental)
         See https://pycryptodome.readthedocs.io/en/latest/src/protocol/kdf.html#scrypt
 
-        The default key_len is 32 bytes (AES-256). Previous versions used 16 bytes
-        (AES-128): use key_len=16 to derive again the key of an existing file.
-        key_len must be 16, 24 or 32 to be usable as an AES key.
+        The parameters come from the KDF profile (see ``KDF_PROFILES``). The
+        default profile is the strongest one; ``profile=2`` derives again the
+        key of the previous release (AES-256, N=2**17), ``profile=1`` the one
+        of the first releases (AES-128, N=2**14). Explicit ``key_len``, ``N``,
+        ``r``, ``p`` override the profile. key_len must be 16, 24 or 32 to be
+        usable as an AES key.
 
-        The default cost is N=2**17, r=8, p=1 (128 MiB, OWASP recommendation).
-        Previous versions used N=2**14: use N=2 ** 14 to derive again the key of
-        an existing file. N, r, p and the salt must be the same to get the same key:
-        keep them with the encrypted data.
+        The profile and the salt are not stored in the encrypted file: keep
+        them with it. Returns ``(salt, key)``.
         """
+        params = cls.kdf_params(profile, key_len=key_len, N=N, r=r, p=p)
         if salt is None:
-            salt = self._imp_Crypto_Random.get_random_bytes(16)
-        return salt, self._imp_Crypto_Protocol_KDF.scrypt(password, salt,
-            key_len, N=N, r=r, p=p, num_keys=num_keys)
+            salt = cls._imp_Crypto_Random.get_random_bytes(params['salt_len'])
+        return salt, cls._imp_Crypto_Protocol_KDF.scrypt(password, salt,
+            params['key_len'], N=params['N'], r=params['r'], p=params['p'],
+            num_keys=num_keys)
 
     def _decrypt(self, chunk):
         tag = chunk[0:16]
@@ -130,7 +150,7 @@ class AesCryptor(Cryptor):
 
 def open(filename, mode="rb", aes_key=None,
          encoding=None, errors=None, newline=None,
-         chunk_size=CHUNK_SIZE):
+         chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True):
     """Open a AES file in binary or text mode.
 
     The filename argument can be an actual filename (a str or bytes object), or
@@ -150,8 +170,12 @@ def open(filename, mode="rb", aes_key=None,
 
     Encryption is done by chunks to reduce memory footprint. The default
     chunk_size is 64KB.
+
+    Files are written with the chunk format ``format_version`` (default: the
+    current one). Older files are read unless ``allow_legacy=False``.
     """
     return _open_t(filename, mode=mode,
          encoding=encoding, errors=errors, newline=newline,
          chunk_size=chunk_size,
-         cryptor='aes', aes_key=aes_key)
+         cryptor='aes', aes_key=aes_key,
+         format_version=format_version, allow_legacy=allow_legacy)

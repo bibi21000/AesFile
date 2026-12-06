@@ -6,7 +6,7 @@ __email__ = 'bibi21000@gmail.com'
 
 import tarfile
 
-from cofferfile import _open_cls
+from cofferfile import SAFE_EXTRACTION_FILTER, _open_cls
 
 from . import APPEND, CHUNK_SIZE, EXCLUSIVE, READ, WRITE  # noqa F401
 from .zstd import AesFile as ZstdAesFile
@@ -14,6 +14,11 @@ from .zstd import AesFile as ZstdAesFile
 
 class TarFile(tarfile.TarFile):
     """The container of the store. Based on TarFfile with encryption"""
+
+    # Safe default for extract()/extractall() : no path traversal, no absolute
+    # path, no link outside the destination. Override with filter=... if needed.
+    if SAFE_EXTRACTION_FILTER is not None:
+        extraction_filter = staticmethod(SAFE_EXTRACTION_FILTER)
 
     def __init__(self, name, mode='r', fileobj=None,
             chunk_size=CHUNK_SIZE,
@@ -23,9 +28,12 @@ class TarFile(tarfile.TarFile):
         """Init the TarZstdAesFile"""
         chunk_size = kwargs.pop('chunk_size', CHUNK_SIZE)
         kwargs.pop('cryptor', None)
+        format_version = kwargs.pop('format_version', None)
+        allow_legacy = kwargs.pop('allow_legacy', True)
         self.aes_file = ZstdAesFile(name, mode, fileobj=fileobj,
             aes_key=aes_key, level_or_option=level_or_option,
-                zstd_dict=zstd_dict, chunk_size=chunk_size)
+                zstd_dict=zstd_dict, chunk_size=chunk_size,
+            format_version=format_version, allow_legacy=allow_legacy)
         try:
             super().__init__(fileobj=self.aes_file, mode=mode.replace('b', ''), **kwargs)
 

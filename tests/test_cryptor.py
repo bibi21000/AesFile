@@ -11,7 +11,7 @@ from aesfile import AesCryptor as Cryptor
 
 import pytest
 
-# The default cost of Cryptor.derive is N=2**17 (128 MiB, ~0.7 s per call). Run in parallel
+# The default cost of Cryptor.derive is N=2**18 (256 MiB, ~1.5 s per call). Run in parallel
 # (xdist) it weighs on the memory of a CI runner: only test_cryptor_class,
 # test_cryptor_derive_default_aes256 and test_cryptor_derive_default_cost keep the defaults.
 FAST = dict(N=2 ** 14)
@@ -67,10 +67,24 @@ def test_cryptor_derive_key_len(key_len):
     assert crypt._decrypt(crypt._encrypt(b'data')) == b'data'
 
 def test_cryptor_derive_default_cost():
-    """The default cost is scrypt N=2**17, and N=2**14 (previous versions) is still reachable"""
+    """The default cost is scrypt N=2**18 (profile 3). The costs of the previous
+    versions stay reachable: N=2**17 (profile 2), N=2**14 (profile 1)"""
     salt, key = Cryptor.derive('test')
+    _, key18 = Cryptor.derive('test', salt=salt, N=2 ** 18)
     _, key17 = Cryptor.derive('test', salt=salt, N=2 ** 17)
     _, key14 = Cryptor.derive('test', salt=salt, N=2 ** 14)
-    assert key == key17
+    assert key == key18
+    assert key != key17
     assert key != key14
 
+
+def test_cryptor_derive_profiles():
+    """Each frozen profile gives the same key as its explicit parameters"""
+    salt = b'0' * 32
+    _, p2 = Cryptor.derive('test', salt=salt, profile=2)
+    _, n17 = Cryptor.derive('test', salt=salt, N=2 ** 17)
+    assert p2 == n17 and len(p2) == 32
+    # Profile 1 is the original AES-128 / N=2**14 derivation
+    _, p1 = Cryptor.derive('test', salt=salt, profile=1)
+    _, n14 = Cryptor.derive('test', salt=salt, N=2 ** 14, key_len=16)
+    assert p1 == n14 and len(p1) == 16

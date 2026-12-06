@@ -22,8 +22,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
-- AesCryptor.derive now derives a 32-byte key by default. (Can break your old crypted files. Test it)
-- derive now uses N=2**17 by default (Can break your old crypted files. Test it)
+- Use new file format (Can break your old crypted files. Look at UPGRADING.md and test it)
+- AesCryptor.derive now derives a 32-byte key by default. (Can break your old crypted files. Look at UPGRADING.md and test it)
+- derive now uses N=2**17 by default (Can break your old crypted files. Look at UPGRADING.md and test it)
 
 
 ## [0.0.5] - 2025-03-02
