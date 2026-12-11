@@ -172,3 +172,44 @@ def test_derive_normalization_is_opt_in():
     assert (derive(nfc, salt=salt, normalize="NFC", **LIGHT)[1]
         == derive(nfd, salt=salt, normalize="NFC", **LIGHT)[1])
     assert derive("pw", salt=salt, **LIGHT)[1] == derive(b"pw", salt=salt, **LIGHT)[1]
+
+
+def test_header_is_authenticated(key):
+    """Relabelling the chunks as legacy (format 0) fails the authentication
+    instead of silently skipping the checks of the sequence."""
+    import struct
+    import cofferfile
+    buf = KeepBytesIO()
+    with aesfile.open(buf, "wb", aes_key=key, chunk_size=100) as f:
+        f.write(b"a" * 450)
+    blob, pos, out = buf.getvalue(), 0, []
+    while pos < len(blob):
+        head = list(struct.unpack_from("<8I", blob, pos))
+        end = pos + cofferfile.META_SIZE + head[0]
+        head[1] = 0
+        out.append(struct.pack("<8I", *head) + blob[pos + cofferfile.META_SIZE:end])
+        pos = end
+    with pytest.raises(AuthenticationError):
+        with aesfile.open(io.BytesIO(b"".join(out)), "rb", aes_key=key) as f:
+            f.read()
+
+
+def test_suite_0_files_are_still_readable(key):
+    """Files written before the header was authenticated (suite 0)."""
+    from aesfile import AesCryptor
+    old = AesCryptor(aes_key=key, chunk_size=100)
+    old.SUITE_VERSION = 0  # instance only: behaves as the previous release
+    old.AAD_SUITE = None
+    blob = old.crypt(b"b" * 250) + old.finish(new_file=True)
+    with aesfile.open(io.BytesIO(blob), "rb", aes_key=key) as f:
+        assert f.read() == b"b" * 250
+
+
+def test_atomic_and_permissions(key, tmp_path):
+    import os
+    path = tmp_path / "x.aes"
+    with aesfile.open(str(path), "wb", aes_key=key, atomic=True, permissions=0o600) as f:
+        f.write(b"data")
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    with aesfile.open(str(path), "rb", aes_key=key) as f:
+        assert f.read() == b"data"

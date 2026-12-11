@@ -8,7 +8,7 @@
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
-__all__ = ["AesCryptor", "AesFile", "open"]
+__all__ = ["AesCryptor", "AesFile", "AuthenticationError", "open"]
 
 from cofferfile import (  # noqa F401
     APPEND,
@@ -17,6 +17,7 @@ from cofferfile import (  # noqa F401
     READ,
     WRITE,
     WRITE_BUFFER_SIZE,
+    AuthenticationError,
     Cryptor,
     EncryptFile,
     _open_t,
@@ -33,6 +34,7 @@ class AesFile(EncryptFile):
     def __init__(self, filename=None, mode=None, fileobj=None,
             chunk_size=CHUNK_SIZE, write_buffer_size=WRITE_BUFFER_SIZE,
             aes_key=None, format_version=None, allow_legacy=True,
+            atomic=False, verify_append=True, permissions=None, nofollow=False,
         ):
         """Constructor for the AesFile class.
 
@@ -60,11 +62,22 @@ class AesFile(EncryptFile):
 
         Encryption is done by chunks to reduce memory footprint. The default
         chunk_size is 64KB.
+
+        ``atomic``, ``verify_append``, ``permissions`` and ``nofollow`` are
+        handled by :class:`cofferfile.EncryptFile` (see its documentation):
+        write to a temporary file renamed on close, check the existing file
+        before appending, mode of the created file, and refusal of symbolic
+        links.
+
+        A chunk which fails authentication (wrong key, modified data or
+        header) raises :class:`AuthenticationError`.
         """
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             chunk_size=chunk_size, write_buffer_size=write_buffer_size,
             cryptor='aes', aes_key=aes_key,
-            format_version=format_version, allow_legacy=allow_legacy)
+            format_version=format_version, allow_legacy=allow_legacy,
+            atomic=atomic, verify_append=verify_append,
+            permissions=permissions, nofollow=nofollow)
 
     def __repr__(self):
         s = repr(self.myfileobj)
@@ -72,6 +85,16 @@ class AesFile(EncryptFile):
 
 
 class AesCryptor(Cryptor):
+    """AES-OCB, chunk by chunk.
+
+    Suite 0: the header of the chunk is not authenticated (files written by the
+    previous releases, still readable). Suite 1: the header (format version,
+    cipher suite) is the associated data of the OCB: it can not be modified
+    (see ``Cryptor.AAD_SUITE``).
+    """
+
+    SUITE_VERSION = 1
+    AAD_SUITE = 1
 
     @reify
     def _imp_Crypto_Cipher_AES(cls):
@@ -141,23 +164,37 @@ class AesCryptor(Cryptor):
     def auth_errors(self):
         return (ValueError,)  # pycryptodome: "MAC check failed"
 
-    def _decrypt(self, chunk):
+    def _decrypt(self, chunk, aad=None):
         tag = chunk[0:16]
         nonce = chunk[16:31]
         ciphertext = chunk[31:]
         cipher = self._imp_Crypto_Cipher_AES.new(self.aes_key, self._imp_Crypto_Cipher_AES.MODE_OCB, nonce=nonce)
+        if aad is not None:
+            cipher.update(aad)
         return cipher.decrypt_and_verify(ciphertext, tag)
 
-    def _encrypt(self, chunk):
+    def _encrypt(self, chunk, aad=None):
         cipher = self._imp_Crypto_Cipher_AES.new(self.aes_key, self._imp_Crypto_Cipher_AES.MODE_OCB)
+        if aad is not None:
+            cipher.update(aad)
         ciphertext, tag = cipher.encrypt_and_digest(chunk)
         # ~ assert len(cipher.nonce) == 15
         return tag + cipher.nonce + ciphertext
 
+    # Suite 0: no associated data
+    _decrypt_suite_0 = _decrypt
+
+    def _decrypt_aad(self, chunk, aad):
+        return self._decrypt(chunk, aad)
+
+    def _encrypt_aad(self, chunk, aad):
+        return self._encrypt(chunk, aad)
+
 
 def open(filename, mode="rb", aes_key=None,
          encoding=None, errors=None, newline=None,
-         chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True):
+         chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True,
+         atomic=False, verify_append=True, permissions=None, nofollow=False):
     """Open a AES file in binary or text mode.
 
     The filename argument can be an actual filename (a str or bytes object), or
@@ -180,9 +217,14 @@ def open(filename, mode="rb", aes_key=None,
 
     Files are written with the chunk format ``format_version`` (default: the
     current one). Older files are read unless ``allow_legacy=False``.
+
+    ``atomic``, ``verify_append``, ``permissions`` and ``nofollow`` are
+    described in :class:`cofferfile.EncryptFile`.
     """
     return _open_t(filename, mode=mode,
          encoding=encoding, errors=errors, newline=newline,
          chunk_size=chunk_size,
          cryptor='aes', aes_key=aes_key,
-         format_version=format_version, allow_legacy=allow_legacy)
+         format_version=format_version, allow_legacy=allow_legacy,
+         atomic=atomic, verify_append=verify_append,
+         permissions=permissions, nofollow=nofollow)
