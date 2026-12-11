@@ -6,19 +6,18 @@ __email__ = 'bibi21000@gmail.com'
 
 import tarfile
 
-from cofferfile import SAFE_EXTRACTION_FILTER, _open_cls
+from cofferfile import AbortOnErrorMixin, SafeExtractionMixin, _open_cls
 
 from . import APPEND, CHUNK_SIZE, EXCLUSIVE, READ, WRITE  # noqa F401
 from .zstd import AesFile as ZstdAesFile
 
 
-class TarFile(tarfile.TarFile):
+class TarFile(AbortOnErrorMixin, SafeExtractionMixin, tarfile.TarFile):
     """The container of the store. Based on TarFfile with encryption"""
 
-    # Safe default for extract()/extractall() : no path traversal, no absolute
-    # path, no link outside the destination. Override with filter=... if needed.
-    if SAFE_EXTRACTION_FILTER is not None:
-        extraction_filter = staticmethod(SAFE_EXTRACTION_FILTER)
+    _encrypted_attr = 'aes_file'
+    # Safe extract()/extractall() : no path traversal, no absolute path, no link
+    # outside the destination (see cofferfile.SafeExtractionMixin).
 
     def __init__(self, name, mode='r', fileobj=None,
             chunk_size=CHUNK_SIZE,

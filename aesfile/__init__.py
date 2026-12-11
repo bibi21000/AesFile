@@ -113,7 +113,7 @@ class AesCryptor(Cryptor):
 
     @classmethod
     def derive(cls, password, salt=None, key_len=None, N=None, r=None, p=None,
-            num_keys=1, *, profile=None):
+            num_keys=1, *, profile=None, normalize=None):
         """Derive a key from password (experimental)
         See https://pycryptodome.readthedocs.io/en/latest/src/protocol/kdf.html#scrypt
 
@@ -124,15 +124,22 @@ class AesCryptor(Cryptor):
         ``r``, ``p`` override the profile. key_len must be 16, 24 or 32 to be
         usable as an AES key.
 
+        An empty password is refused. ``normalize`` (``'NFC'``...) applies a
+        Unicode normalization to a ``str`` password, see ``Cryptor.derive``.
+
         The profile and the salt are not stored in the encrypted file: keep
         them with it. Returns ``(salt, key)``.
         """
-        params = cls.kdf_params(profile, key_len=key_len, N=N, r=r, p=p)
+        params = cls.kdf_params(profile, key_len=key_len, N=N, r=r, p=p, normalize=normalize)
         if salt is None:
             salt = cls._imp_Crypto_Random.get_random_bytes(params['salt_len'])
+        password = cls._password_bytes(password, params.get('normalize'))
         return salt, cls._imp_Crypto_Protocol_KDF.scrypt(password, salt,
             params['key_len'], N=params['N'], r=params['r'], p=params['p'],
             num_keys=num_keys)
+
+    def auth_errors(self):
+        return (ValueError,)  # pycryptodome: "MAC check failed"
 
     def _decrypt(self, chunk):
         tag = chunk[0:16]

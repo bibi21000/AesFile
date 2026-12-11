@@ -440,17 +440,34 @@ def test_tar_blocks_path_traversal_by_default(random_path):
     assert not os.path.exists(os.path.join(random_path, 'escaped.txt'))
 
 
-def test_tar_without_safe_filter(monkeypatch):
-    """When cofferfile has no safe filter (old Python) no override is installed
-    (branch tar.py 20->23)"""
-    monkeypatch.setattr(cofferfile, 'SAFE_EXTRACTION_FILTER', None)
-    try:
-        reloaded = importlib.reload(aesfile.tar)
-        assert 'extraction_filter' not in vars(reloaded.TarFile)
-    finally:
-        monkeypatch.undo()
-        importlib.reload(aesfile.tar)
-    assert 'extraction_filter' in vars(aesfile.tar.TarFile)
+def test_tar_uses_the_safe_extraction_mixin():
+    """The safe default lives in cofferfile.SafeExtractionMixin (inherited)"""
+    assert issubclass(TarFile, cofferfile.SafeExtractionMixin)
+    if cofferfile.SAFE_EXTRACTION_FILTER is not None:
+        assert TarFile.extraction_filter is cofferfile.SAFE_EXTRACTION_FILTER
+
+
+def test_tar_without_safe_filter_refuses_to_extract(random_path):
+    """Old Python (no tarfile filter): extraction is refused, not done unsafely.
+    The fallback is built by the factory of cofferfile, as on such a Python."""
+    import tarfile
+    key = get_random_bytes(32)
+    path = os.path.join(random_path, 'evil.tar')
+    with TarFile(path, mode='w', aes_key=key) as ff:
+        info = tarfile.TarInfo('../escaped.txt')
+        info.size = 4
+        ff.addfile(info, io.BytesIO(b'evil'))
+
+    class OldPythonTar(cofferfile._make_safe_extraction_mixin(None), TarFile):
+        pass
+
+    dest = os.path.join(random_path, 'dest')
+    os.makedirs(dest)
+    with OldPythonTar(path, mode='r', aes_key=key) as ff, \
+            pytest.raises(cofferfile.UnsafeExtractionError):
+        ff.extractall(dest)
+    assert not os.path.exists(os.path.join(random_path, 'escaped.txt'))
+    assert os.listdir(dest) == []
 
 
 def test_tar_open_text_args_rejected(random_path):
