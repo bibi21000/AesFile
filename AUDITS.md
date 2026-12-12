@@ -1,19 +1,123 @@
 # AUDITS — Security & Robustness audit reports for AesFile
 
-This file accumulates the security and robustness audits of AesFile. Each
-report is versioned and dated; new reports are appended below the last one,
-so that reports can be archived and compared over time.
+This file accumulates the security and robustness audits of AesFile. Reports are
+versioned and dated; **the newest report comes first** and older ones are kept
+unmodified below it, so that reports from different auditors can be archived and
+compared over time.
 
-The shared engine (`cofferfile`) has its own report:
-[CofferFile/AUDITS.md](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md) —
-findings of the engine that also apply here are referenced by its IDs (F-n).
-Sibling reports: [FernetFile](https://github.com/bibi21000/FernetFile/blob/main/AUDITS.md),
-[NaclFile](https://github.com/bibi21000/NaclFile/blob/main/AUDITS.md),
-[TinkFile](https://github.com/bibi21000/TinkFile/blob/main/AUDITS.md).
+The shared engine (`cofferfile`) has the master report, with the cross-project
+summary of all findings: [CofferFile/AUDITS.md](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md).
+Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
+`v2-C-n` for report v2.0). Sibling reports: [CofferFile (engine)](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md) · [FernetFile](https://github.com/bibi21000/FernetFile/blob/main/AUDITS.md) · [NaclFile](https://github.com/bibi21000/NaclFile/blob/main/AUDITS.md) · [TinkFile](https://github.com/bibi21000/TinkFile/blob/main/AUDITS.md).
+
+| Report | Date | Auditor | Agent / version |
+|---|---|---|---|
+| **v2.0** (below, first) | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 (`claude-sonnet-5-5`) |
+| v1.0 ([archived](#archived-report-v10--2026-12-12-mistral-ai)) | 2026-12-12 | Vibe Code (Mistral AI) | `zai-glm-5-3-flash-vibe-free` |
 
 ---
 
-## Report v1.0 — 2026-12-12
+## Report v2.0 — 2026-12-12
+
+| Field | Value |
+|---|---|
+| **Report version** | 2.0 (independent second audit; v1.0 is kept below as an archive) |
+| **Date** | 2026-12-12 (UTC) |
+| **Auditor** | Claude — AI assistant by Anthropic |
+| **Agent / model version** | Claude Sonnet 5.5 (`claude-sonnet-5-5`) |
+| **Audited repository** | https://github.com/bibi21000/AesFile — commit `c12d51d`, branch `main` (HEAD, **unreleased**, see v2-C-6) |
+| **Package version** | `aesfile 1.0.0` (engine `cofferfile` 1.0.1 at `201b99d`) |
+| **Scope** | `aesfile/` sources (416 LOC), `tar`/`zstd` layers, packaging, tests; behaviour through the engine; PyPI sdist vs HEAD |
+| **Threat model** | Attacker who can modify/truncate/splice or provide an encrypted file without the key; caller passing hostile or mistyped parameters; resource exhaustion; local attacker on a shared directory; release/supply-chain hygiene |
+| **Previous report** | v1.0 — Vibe Code (Mistral AI), archived unmodified below |
+
+Method, environment, evidence and the engine findings (`v2-C-n`) are described in the
+**[master report v2.0 of CofferFile](https://github.com/bibi21000/CofferFile/blob/main/AUDITS.md)**; this report adds what is
+specific to AesFile. 
+
+### 1. Executive summary
+
+**Verdict: no critical or high vulnerability; one medium, specific to AesFile.** The AES-OCB
+usage is sound (fresh 15-byte CSPRNG nonce per chunk, header bound as associated
+data, key length validated before any file is opened). The finding that matters is
+**v2-A-1**: the key is stored by reference, so a caller that zeroes a `bytearray`
+key after handing it over silently produces data encrypted under an **all-zero key**
+(reproduced: the file then decrypts with 32 zero bytes). No other wrapper has this
+problem. AesFile is **immune** to the Fernet/NaCl downgrade (v2-C-1): 0 of 6
+header-rewrite combinations is accepted, even with `allow_legacy=True`.
+
+### 2. Verified strengths
+
+* 5 160 single-bit mutations of a 645-byte file: none changed the plaintext; only the 800 flips in reserved header words were accepted.
+* Truncation at all 645 offsets, trailing garbage, chunk drop/swap/replay: all refused with typed errors.
+* Nonces distinct across 20 chunks; key lengths 16/24/32 accepted, every other length refused (`ValueError`, no key echoed).
+* Header downgrade `(0,1)`, `(1,0)`, `(0,0)`: `AuthenticationError`.
+* bandit and ruff clean on the package (the v1.0 B413 false positive is gone).
+
+### 3. Findings
+
+**Specific to AesFile**
+
+| ID | Severity | Finding |
+|---|---|---|
+| v2-A-1 | **Medium** | `AesCryptor.__init__` accepts `bytearray`/`memoryview` and stores the **reference**; `AES.new(self.aes_key, …)` is called per chunk. Wiping the caller's buffer after opening (`key[:] = bytes(32)`) ⇒ every following chunk is encrypted with a zero key, no error. *Fix:* `self.aes_key = bytes(aes_key)`. *Test:* `test_wiping_the_callers_key_buffer_after_opening_changes_nothing` (xfail strict) + characterization of the consequence |
+| v2-A-2 | Info | `derive(key_len=20)` returns a 20-byte key that the constructor then refuses; validate `key_len ∈ {16,24,32}` in `derive` |
+| v2-A-3 | Info | `auth_errors()` is `(ValueError,)`: any `ValueError` from pycryptodome becomes "wrong key or modified data", which can mask a programming error; AES-128/192 keys are accepted (128-bit ceiling) |
+
+**Inherited from the engine** (details and evidence in the master report)
+
+| ID | Severity | Applies to AesFile? |
+|---|---|---|
+| v2-C-1 | Medium | **No** — verified immune (OCB associated data) |
+| v2-C-2 | Low | `max_chunk_size` cannot be set through `AesFile`, `open()`, `.tar` or `.zstd` (`TypeError`, verified): the unauthenticated-allocation cap stays at 64 MiB (measured: 240 MiB of RAM for one hostile 60 MiB chunk) |
+| v2-C-3 | Low | Scrypt floor `N ≥ 2¹⁰` (1 MiB, 8 ms) is far below the OWASP minimum `2¹⁷`; the default profile 3 (`2¹⁸`) is fine |
+| v2-C-4 | Low | Whole streams of other files with the same key can be spliced/reordered (verified on AesFile) |
+| v2-C-5 | Low | `atomic=True` fails for destination names longer than 241 bytes |
+| v2-C-6 | **Medium** | The PyPI release of `aesfile` contains none of the hardening (header authentication, salt validation, `0600`, `atomic`, `verify_append`); version number unchanged; `cofferfile` is required without a lower bound |
+| v2-C-7 | Low | `SECURITY.md` is the unedited template (no reporting channel) |
+
+**v1.0 items re-verified for AesFile:** A-1 (bandit B413) fixed — `Crypto.Random` is no longer imported; F-1 and F-2 fixed (F-2 only partially, see v2-C-3).
+
+### 4. Recommendations
+
+1. Copy the key to `bytes` (v2-A-1) — one line, then drop the xfail marker.
+2. Validate `key_len` in `derive` (v2-A-2).
+3. Engine items: release + `cofferfile>=` bound (v2-C-6), expose `max_chunk_size` (v2-C-2), raise KDF floors (v2-C-3).
+
+### Tests added
+
+`tests/test_audit_boundaries.py` — 65 tests (63 pass, 2 `xfail(strict=True)`);
+suite after the change: **245 passed, 2 xfailed**. Boundaries covered: chunk count and
+round-trip at every multiple of `chunk_size` ±1 (0, 1 included); truncation at
+**every** offset; trailing garbage around the 32-byte header size; two bit flips of
+every byte (only reserved header words may be accepted, never altering the data);
+single chunk drop/swap/replay; stream splice (characterization); reader returning
+1 byte per read; every header downgrade combination; bad keys never truncating an
+existing file; wrong key ⇒ `AuthenticationError`; no key material in errors/`repr`;
+`derive()` determinism, salt length boundary **for every frozen KDF profile**,
+unknown profiles, password types, empty passwords, Unicode normalization, OWASP
+guard on the default profile; zstd layer (empty / exact chunk / truncated); tar layer
+(member sizes `0, 1, cs-1, cs, cs+1, 3cs`, empty archive, truncated archive, path
+traversal refused); `max_chunk_size` reachability and hostile-header refusal.
+The `xfail(strict=True)` tests pin the **open** findings: they fail today for the
+intended reason and will turn the run red (XPASS) when the finding is fixed, which
+is the cue to remove the marker.
+
+### Report history
+
+| Version | Date | Auditor | Changes |
+|---|---|---|---|
+| 2.0 | 2026-12-12 | Claude Sonnet 5.5 (`claude-sonnet-5-5`, Anthropic) | Independent audit; findings below; boundary tests added; no production code changed |
+| 1.0 | 2026-12-12 | Vibe Code (`zai-glm-5-3-flash-vibe-free`, Mistral AI) | archived below |
+
+---
+*End of report v2.0.*
+
+---
+
+<!-- ARCHIVE: report v1.0, kept exactly as delivered by the previous auditor (Vibe Code, Mistral AI). Do not edit; add newer reports ABOVE this line. -->
+
+## Archived report v1.0 — 2026-12-12 (Mistral AI)
 
 | Field | Value |
 |---|---|
