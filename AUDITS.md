@@ -12,11 +12,78 @@ Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v2.0** (below, first) | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 (`claude-sonnet-5-5`) |
-| v1.0 ([archived](#archived-report-v10--2026-12-12-mistral-ai)) | 2026-12-12 | Vibe Code (Mistral AI) | `zai-glm-5-3-flash-vibe-free` |
+| **v3.0** (below, first) | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
+| v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
+| v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
 
 ---
 
+## Report v3.0 — 2026-12-12
+
+| Field | Value |
+|---|---|
+| **Report version** | 3.0 — independent reassessment; prior reports preserved below |
+| **Date** | 2026-12-12 |
+| **Auditor** | OpenAI — ChatGPT |
+| **Agent / model version** | GPT-6 |
+| **Repository** | https://github.com/bibi21000/AesFile |
+| **Reviewed baseline** | afa9b289d6f92078c51387b4fc2a24c61adb1f6c (main, before this audit's test-only commit) |
+| **Scope** | Public source files, packaging metadata, existing AUDITS.md and boundary/security tests; cross-project engine interactions where applicable |
+| **Method** | Static source review and review of existing audit evidence/tests; no local execution, fuzzing, dependency advisory scan, full clone or release artifact verification in this pass |
+| **Test status** | A new hostile chunk-length boundary test was committed in this audit; execution has not been verified |
+| **Limitations** | Findings attributed to v2.0 are carried forward unless explicitly stated otherwise; this report does not claim to reproduce them |
+
+### 1. Executive summary
+
+This is an independent source-level reassessment, not a claim of completed dynamic penetration testing. No new critical/high issue is asserted from this pass. The most important inherited risks are the Fernet/NaCl legacy downgrade, the AES mutable-key aliasing issue, weak caller-supplied KDF overrides, and the inability of wrappers to configure the unauthenticated chunk-size ceiling. Release parity between GitHub HEAD and published packages remains a release gate requiring a fresh artifact comparison.
+
+### Project-specific review
+
+AesFile delegates framing, chunk sequencing, filesystem handling and tar safety to the shared CofferFile engine. Its backend uses AES-OCB and binds the chunk header as associated data.
+
+### Findings carried forward
+
+- **v2-A-1 — Medium:** the existing report documents mutable bytearray/memoryview AES key aliasing. If the cryptor retains a caller-owned mutable key buffer and constructs an AES object for each chunk, later caller mutation can change the effective key. Make an immutable defensive copy at construction; keep the strict regression test until fixed.
+- **v2-A-2/3 — Info:** the previous report notes an unusable non-standard derived key length and overly broad ValueError authentication classification. Validate the public derive() contract and exception taxonomy.
+- **v2-C-1 — Not affected:** AES-OCB authenticates the header as associated data, so the suite-0 header rewrite described for Fernet/NaCl should fail authentication.
+- **v2-C-2 — Low, inherited:** the wrapper does not expose engine max_chunk_size; hostile chunk allocation remains a concern for applications reading untrusted files.
+- **v2-C-6 — Medium, inherited release concern:** the previous report found published package artifacts out of sync with repository hardening. Reconcile package versions and dependency lower bounds before release.
+
+### Additional review notes
+
+- Require exact supported key lengths and immutable internal key ownership. Do not retain mutable views supplied by callers.
+- Test nonce generation and OCB authentication across many chunks and after append/reopen. The existing report records fresh random 15-byte nonces; this review did not independently run a nonce-collision campaign.
+- Keep associated-data binding of all security-relevant header fields. Any future format/header changes must update associated-data definition and compatibility tests together.
+- The inspected pyproject.toml declares cofferfile without a minimum version. Pin a compatible lower bound and test the oldest supported engine so installation cannot silently combine a new wrapper with an incompatible engine.
+- Changelog metadata points at master while the default branch is main; fix project links.
+
+### Review scope and confidence
+
+Source-level review of wrapper, packaging metadata and existing boundary tests. No fresh execution, fuzzing, dependency scan or package-index comparison was performed. Mutable-key issue is inherited from the previous report and remains open until the regression test passes without xfail. The newly committed boundary test is not yet executed.
+
+### Cross-project hardening priorities
+
+1. Fix and remove strict xfails only after the relevant regression tests pass; never convert a known failure into a passing characterization test without documenting the risk.
+2. Add max_chunk_size to each public wrapper and propagate it consistently through constructors, open(), tar and zstd adapters. Use a conservative reader default for untrusted inputs.
+3. Fix the Fernet/NaCl suite-0 downgrade and add tests proving that legacy ciphertext remains readable while downgraded suite-v1 ciphertext is rejected.
+4. Copy mutable key inputs defensively (AesFile) and validate every key/KDF argument before opening or truncating a destination.
+5. Set tested minimum dependency versions, constrain supported versions, and verify wheel/sdist contents against the exact Git tag before publishing.
+6. Pin CI actions to full commit SHAs, enable automated dependency updates, and ensure release workflows use OIDC and protected environments.
+7. Define a real private vulnerability-reporting channel in SECURITY.md and replace template version claims with the project's actual support policy.
+8. Add CI jobs for boundary tests across supported Python/backend versions, plus periodic fuzzing (Atheris or Hypothesis) for parser, chunk framing and archive extraction.
+
+### New test committed by this audit
+
+tests/test_gpt6_boundaries.py introduces a hostile chunk header whose declared encrypted payload length is one byte above MAX_CHUNK_SIZE, while providing no payload. Expected behaviour: the reader raises ValueError before attempting to buffer the declared payload. This is a deterministic boundary regression test, not a fuzzing campaign. Run the complete project test suite and the new test in CI before relying on it.
+
+### Verification record
+
+- Repository metadata and source files were retrieved from GitHub on 2026-12-12.
+- Existing audit reports and test suites were inspected; earlier findings are cited by their stable IDs.
+- No test command was executed by this agent; no pass/fail count is claimed.
+- No code in the cryptographic implementation was modified; only the new test file and this report were added.
+
+---
 ## Report v2.0 — 2026-12-12
 
 | Field | Value |
