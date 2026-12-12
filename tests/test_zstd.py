@@ -120,7 +120,7 @@ def test_bad(random_path, random_name, mocker):
         with AesFile(dataf, mode='zzz', aes_key=key) as ff:
             ff.write(data)
 
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(ValueError):
         with AesFile(None, mode='wb', aes_key=key) as ff:
             ff.write(data)
 

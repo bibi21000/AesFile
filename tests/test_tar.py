@@ -113,7 +113,7 @@ def test_bad(random_path, random_name):
         with TarFile(dataf, mode='zzz', aes_key=key) as ff:
             ff.write(data)
 
-    with pytest.raises(FileNotFoundError):
+    with pytest.raises(ValueError):
         with TarFile(None, mode='wb', aes_key=key) as ff:
             ff.write(data)
 
