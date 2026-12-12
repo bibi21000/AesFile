@@ -24,9 +24,16 @@ Three independent things are versioned:
 * **KDF** — the default profile is 3 (AES-256, scrypt N=2^18, 256 MiB); the
   same password and salt give a different key than with the previous default.
 * **2026-12 audit** — the KDF salt is now drawn from `os.urandom` instead of
-  `Crypto.Random` (no impact on derived keys); the non-FIPS status of AES-OCB
-  and the random-nonce assumption are documented in the README and
+  `Crypto.Random`, and `Crypto.Random` is no longer imported at all (no
+  impact on derived keys); the non-FIPS status of AES-OCB and the
+  random-nonce assumption are documented in the README and
   [SECURITY.md](SECURITY.md).
+* **2026-12 hardening (implemented)** — `derive()` now validates a
+  caller-supplied `salt` (bytes-like, at least `salt_len` = 16 bytes, else
+  `ValueError`/`TypeError`; `None` still generates a random salt) and floors
+  the scrypt cost overrides (`N >= 2**10`, `r >= 8`, `p >= 1`, else
+  `ValueError`). Keys derived without overrides, or with a >= 16-byte salt
+  and profile-level costs, are unchanged; the frozen profiles are untouched.
 
 ## Keys derived from a password
 
@@ -60,10 +67,11 @@ In short: `info.has_legacy` tells you a file must be rewritten; once every
 file is rewritten, refuse the legacy format with
 `aesfile.open(path, "rb", aes_key=key, allow_legacy=False)`.
 
-The hardening planned at the engine level (files defaulting to mode 0600,
-`allow_legacy=False` becoming the default, `derive()` validating its inputs)
-applies to this wrapper too: see the *Planned hardening* section of the
-engine's [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
+The engine-level hardening is implemented (files default to mode 0600,
+`derive()` validates its salts and floors the scrypt costs) and applies to
+this wrapper too. Still planned: `allow_legacy=False` becoming the default
+for reads — see the *Planned hardening* section of the engine's
+[UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
 
 ## For maintainers
 

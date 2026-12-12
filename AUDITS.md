@@ -85,11 +85,11 @@ Environment: Python 3.12.14, Linux, `pycryptodome` 4.7.0, `cofferfile` 1.0.1.
 
 | ID | Severity | Where | Finding |
 |---|---|---|---|
-| A-1 | **Low** | `aesfile/__init__.py` (`_imp_Crypto_Random`) | **bandit B413 (High) — `import Crypto.Random`** matches the blacklist of the abandoned PyCrypto. This is a *false positive* (the dependency is `pycryptodome`), but the shared `Crypto` top-level namespace is genuinely ambiguous: a stray install of the real PyCrypto, or of `pycryptodomex` (which uses `Cryptodome`), can break or shadow imports. *Recommendation:* derive the salt with `os.urandom` (as the engine does) to drop the import, and/or document the `pycryptodome` (not `pycryptodomex`) requirement in `SECURITY.md`. |
+| A-1 | **Low — Fixed** | `aesfile/__init__.py` (`_imp_Crypto_Random`) | **bandit B413 (High) — `import Crypto.Random`** matches the blacklist of the abandoned PyCrypto. This is a *false positive* (the dependency is `pycryptodome`), but the shared `Crypto` top-level namespace is genuinely ambiguous: a stray install of the real PyCrypto, or of `pycryptodomex` (which uses `Cryptodome`), can break or shadow imports. **Fixed:** the only use of `Crypto.Random` was the salt generation in `derive()`, now delegated to the engine's `_derive_salt` (which uses `secrets.token_bytes`, i.e. `os.urandom`-equivalent); the `_imp_Crypto_Random` lazy loader was removed, so the `Crypto.Random` module is no longer imported at all. bandit B413 no longer fires. |
 | A-2 | **Info** | cipher choice | **AES-OCB is pycryptodome-specific and absent from FIPS-validated stacks.** Fine for this project's audience; worth a note in the README for users with FIPS constraints. |
 | A-3 | **Info** | `AesCryptor._encrypt` | **Nonce uniqueness rests on the CSPRNG** (15 random bytes per chunk). The birthday bound is negligible for any realistic file (≈2⁶⁰ chunks); no action needed, but a hardware RNG failure would silently weaken confidentiality — standard caveat for random-nonce AEAD. |
-| F-1 | **Low** | `AesCryptor.derive` | Caller-supplied **salt not validated**: `salt=b""`, `salt=b"x"` and even a `str` salt (converted internally by pycryptodome) are accepted. Characterized by `tests/test_audit_edges.py::test_derive_accepts_any_caller_salt_length_characterization`. See the engine report for the recommendation. |
-| F-2 | **Low** | `AesCryptor.derive` | **Cost overrides unbounded below** (scrypt path): `N=2` derives a weak key silently. The Argon2-based wrappers have backend floors; this one does not. |
+| F-1 | **Low — Fixed** | `AesCryptor.derive` | Caller-supplied **salt not validated**: `salt=b""`, `salt=b"x"` and even a `str` salt (converted internally by pycryptodome) are accepted. **Fixed in the engine:** `derive()` now uses `Cryptor._derive_salt` — a salt must be bytes-like and at least `salt_len` (16) bytes, otherwise `ValueError`/`TypeError`. Verified by `tests/test_audit_edges.py::test_derive_refuses_short_caller_salts`. |
+| F-2 | **Low — Fixed** | `AesCryptor.derive` | **Cost overrides unbounded below** (scrypt path): `N=2` derives a weak key silently. The Argon2-based wrappers have backend floors; this one does not. **Fixed in the engine:** `Cryptor._check_scrypt_costs` enforces `N >= 2**10`, `r >= 8`, `p >= 1` (`ValueError` otherwise) on the final parameters; the frozen profiles are above the floors. Verified by `tests/test_audit_edges.py::test_derive_floors_weak_scrypt_cost_overrides`. |
 | F-3 | **Medium** (residual, confirmed) | engine | **Legacy downgrade via the unauthenticated chunk header** while `allow_legacy=True` (default). Applies to AesFile files exactly as to the engine. |
 | F-5 | **Medium** (hygiene) | engine | **New files inherit the umask** (0644) instead of 0600. |
 | F-6 | **Low** (UX) | engine | Confusing error paths (`IndexError` for an unknown cryptor, `FileNotFoundError: ''` with no filename/fileobj). |
@@ -104,25 +104,28 @@ namespace ambiguity of A-1.
 
 ### 6. Test suite
 
-Full suite: **181 passed** (155 before this audit + 26 added). The new
-`tests/test_audit_edges.py` covers key-length boundaries, key types, error
-hygiene, no-truncation-on-bad-key, nonce freshness, tamper/wrong-key
-detection (payload and header), `num_keys` derivation, and the F-1/F-2
-characterization tests.
+Full suite: **182 passed** (155 before this audit + 26 added, then the
+remediation pass hardened the F-1/F-2 characterizations into negative
+tests). The new `tests/test_audit_edges.py` covers key-length boundaries,
+key types, error hygiene, no-truncation-on-bad-key, nonce freshness,
+tamper/wrong-key detection (payload and header), `num_keys` derivation, and
+the hardened F-1 (`test_derive_refuses_short_caller_salts`) and F-2
+(`test_derive_floors_weak_scrypt_cost_overrides`) tests.
 
 ### 7. Prioritized recommendations
 
-1. **A-1** — replace `Crypto.Random` with `os.urandom` for the salt; state
-   the pycryptodome (not pycryptodomex) requirement.
-2. **F-5** — default new files to 0600 (engine change, benefits all).
-3. **F-1/F-2** — validate salts and floor the scrypt cost overrides.
-4. **F-3** — plan the `allow_legacy=False` default after a rewrite pass.
+After the remediation pass, the remaining items in priority order:
+
+1. **A-2** — note the FIPS constraint of AES-OCB in the README.
+2. **F-3** — plan the `allow_legacy=False` default after a rewrite pass
+   (engine).
 
 ### 8. Report history
 
 | Version | Date | Auditor | Changes |
 |---|---|---|---|
 | 1.0 | 2026-12-12 | Vibe Code (`zai-glm-5-3-flash-vibe-free`, Mistral AI) | Initial full audit; 9 findings; 26 boundary tests added (`tests/test_audit_edges.py`) |
+| 1.0 (updated in place) | 2026-12-12 | Vibe Code (`zai-glm-5-3-flash-vibe-free`, Mistral AI) | Remediation pass: A-1 **fixed** (`Crypto.Random` no longer imported; salt from the engine's `secrets`-based helper), F-1/F-2 **fixed** via the engine (`_derive_salt` / `_check_scrypt_costs`); suite at 182 passed |
 
 ---
 *End of report v1.0.*
