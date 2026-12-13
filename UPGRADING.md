@@ -15,14 +15,20 @@ Three independent things are versioned:
 | cipher suite (algorithm, nonce layout, header authentication) | header word 2 of every chunk | `AesCryptor.SUITE_VERSION` (1) | all versions |
 | key derivation profile | **nowhere** - your application keeps it | strongest profile (3) | all profiles, `derive(profile=n)` |
 
-## What changed in recent releases
+## What changed
+
+### In 2.0 (coming from 1.0.x)
+
+2.0 is a major release: the files it writes use cipher suite 1 and **can not be
+read by 1.0.x** (`UnsupportedVersionError`), while 2.0 reads every file written
+by 1.0.x. Keys derived from a password are unchanged (same default profile, same
+frozen profiles). Upgrade the programs which read the files first, together with
+`cofferfile` (this package requires `cofferfile>=2.0.0,<3`).
 
 * **Suite 1 (header authentication)** — the 32-byte header of every chunk is
   the *associated data* of AES-OCB: a modified header fails the authentication
-  and raises `AuthenticationError`. Files of the previous releases (suite 0)
+  and raises `AuthenticationError`. Files written by 1.0.x (suite 0)
   are still readable; rewrite them to get the protection.
-* **KDF** — the default profile is 3 (AES-256, scrypt N=2^18, 256 MiB); the
-  same password and salt give a different key than with the previous default.
 * **2026-12 audit** — the KDF salt is now drawn from `os.urandom` instead of
   `Crypto.Random`, and `Crypto.Random` is no longer imported at all (no
   impact on derived keys); the non-FIPS status of AES-OCB and the
@@ -30,10 +36,21 @@ Three independent things are versioned:
   [SECURITY.md](SECURITY.md).
 * **2026-12 hardening (implemented)** — `derive()` now validates a
   caller-supplied `salt` (bytes-like, at least `salt_len` = 16 bytes, else
-  `ValueError`/`TypeError`; `None` still generates a random salt) and floors
-  the scrypt cost overrides (`N >= 2**10`, `r >= 8`, `p >= 1`, else
-  `ValueError`). Keys derived without overrides, or with a >= 16-byte salt
+  `ValueError`/`TypeError`; `None` still generates a random salt) and
+  refuses scrypt cost overrides below the weakest frozen profile (`N >= 2**14`, `r >= 8`,
+  `p >= 1`, else `ValueError`; `allow_weak=True` accepts a weaker cost on purpose, and gives the same key). `key_len` must be 16, 24 or 32 (finding v2-A-2: a key the
+  constructor refuses is refused by `derive()`). Keys derived without overrides, or with a >= 16-byte salt
   and profile-level costs, are unchanged; the frozen profiles are untouched.
+* **Key copy (finding v2-A-1)** — the key is copied to immutable `bytes` when the file is opened: wiping a `bytearray` / `memoryview` key afterwards no longer changes the key used (it used to give a file encrypted with an all-zero key).
+* **`max_chunk_size`** (finding v2-C-2) — new option of `open()`, of the class and of the `zstd` and
+  `tar` layers: the biggest encrypted chunk a reader accepts (default 64 MiB). Lower it for files you do
+  not trust. The `atomic=True` temporary name (v2-C-5), the entry point check (F-13) and the
+  `UnpatchedTarfileWarning` (v2-C-12) come from the engine: see its UPGRADING.md and [SECURITY.md](SECURITY.md).
+
+### In 1.0 (coming from an older release)
+
+* **KDF** — since 1.0, the default profile is 3 (AES-256, scrypt N=2^18, 256 MiB); the
+  same password and salt give a different key than with the previous default.
 
 ## Keys derived from a password
 
@@ -63,14 +80,16 @@ save(salt=salt, profile=aesfile.AesCryptor.KDF_PROFILES.default)
 Read the full recipes (finding the old files with
 `cofferfile.read_format_info`, streaming rewrite, deployment order) in the
 engine's [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
-In short: `info.has_legacy` tells you a file must be rewritten; once every
+In short: a file must be rewritten when `info.has_legacy` is true (format 0
+chunks) or `0 in info.suite_versions` (written by 1.0.x: its headers are not
+authenticated; `info.is_current` only looks at the chunk format). Once every
 file is rewritten, refuse the legacy format with
 `aesfile.open(path, "rb", aes_key=key, allow_legacy=False)`.
 
 The engine-level hardening is implemented (files default to mode 0600,
-`derive()` validates its salts and floors the scrypt costs) and applies to
+`derive()` validates its salts and floors the KDF costs) and applies to
 this wrapper too. Still planned: `allow_legacy=False` becoming the default
-for reads — see the *Planned hardening* section of the engine's
+for reads — see the *Hardening from the security audits* section of the engine's
 [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
 
 ## For maintainers

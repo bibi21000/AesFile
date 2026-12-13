@@ -114,7 +114,7 @@ def test_wrong_key_fails_authentication(tmp_path):
 # ------------------------------------------------------------- derivation
 
 def test_derive_multi_keys_are_usable_aes_keys():
-    _salt, keys = AesCryptor.derive("pw", salt=b"0" * 16, N=2 ** 10, num_keys=2)
+    _salt, keys = AesCryptor.derive("pw", salt=b"0" * 16, N=2 ** 10, allow_weak=True, num_keys=2)
     assert len(keys) == 2
     for key in keys:
         assert len(key) == 32
@@ -124,33 +124,40 @@ def test_derive_multi_keys_are_usable_aes_keys():
 
 def test_derive_bad_normalization_is_refused():
     with pytest.raises(ValueError):
-        AesCryptor.derive("pw", N=2 ** 10, normalize="NFCX")
+        AesCryptor.derive("pw", N=2 ** 10, allow_weak=True, normalize="NFCX")
 
 
 def test_derive_rejects_an_empty_password():
     with pytest.raises(ValueError):
-        AesCryptor.derive("", salt=b"0" * 16, N=2 ** 10)
+        AesCryptor.derive("", salt=b"0" * 16, N=2 ** 10, allow_weak=True)
 
 
 def test_derive_refuses_short_caller_salts():
     """Audit finding F-1, fixed: a caller-supplied salt must be bytes-like
     and at least salt_len (16) bytes long."""
     with pytest.raises(ValueError, match="salt must be at least 16 bytes, not 0"):
-        AesCryptor.derive("pw", salt=b"", N=2 ** 10)
+        AesCryptor.derive("pw", salt=b"", N=2 ** 10, allow_weak=True)
     with pytest.raises(ValueError, match="salt must be at least 16 bytes, not 1"):
-        AesCryptor.derive("pw", salt=b"x", N=2 ** 10)
+        AesCryptor.derive("pw", salt=b"x", N=2 ** 10, allow_weak=True)
     with pytest.raises(TypeError, match="salt must be bytes, not str"):
-        AesCryptor.derive("pw", salt="0" * 16, N=2 ** 10)
-    derived = AesCryptor.derive("pw", salt=b"0" * 16, N=2 ** 10)
+        AesCryptor.derive("pw", salt="0" * 16, N=2 ** 10, allow_weak=True)
+    derived = AesCryptor.derive("pw", salt=b"0" * 16, N=2 ** 10, allow_weak=True)
     assert derived[0] == b"0" * 16
 
 
 def test_derive_floors_weak_scrypt_cost_overrides():
-    """Audit finding F-2, fixed: explicit scrypt cost overrides are floored
-    (N >= 2**10, r >= 8, p >= 1) instead of silently deriving a weak key."""
-    with pytest.raises(ValueError, match="Invalid scrypt cost: N=512"):
-        AesCryptor.derive("pw", salt=b"0" * 16, N=512)
-    with pytest.raises(ValueError, match="Invalid scrypt cost: r=4"):
-        AesCryptor.derive("pw", salt=b"0" * 16, N=2 ** 10, r=4)
-    with pytest.raises(ValueError, match="Invalid scrypt cost: p=0"):
-        AesCryptor.derive("pw", salt=b"0" * 16, N=2 ** 10, p=0)
+    """Audit findings F-2 and v2-C-3, fixed: an explicit scrypt cost override is
+    refused below the weakest frozen profile (N >= 2**14, r >= 8, p >= 1) instead of
+    silently deriving a weak key; ``allow_weak=True`` accepts it on purpose."""
+    salt = b"0" * 16
+    for kw, match in (
+        (dict(N=512), "N=512"),
+        (dict(N=2 ** 10), "N=1024"),          # the former floor was too low
+        (dict(N=2 ** 14, r=4), "r=4"),
+        (dict(N=2 ** 14, p=0), "p=0"),
+    ):
+        with pytest.raises(ValueError, match=f"Invalid KDF cost: {match}"):
+            AesCryptor.derive("pw", salt=salt, **kw)
+    assert AesCryptor.derive("pw", salt=salt, N=2 ** 14)[1]            # at the floor
+    assert AesCryptor.kdf_floors() == {"N": 2 ** 14, "r": 8, "p": 1}
+    assert AesCryptor.derive("pw", salt=salt, N=2 ** 10, allow_weak=True)[1]

@@ -1,6 +1,6 @@
 [project]
 name = "aesfile"
-version = "1.0.0"
+version = "2.0.0"
 requires-python = ">= 3.9"
 readme = "README.md"
 description = "A python xxxFile like ( ie GzipFile, BZ2File, ...) for manipulating AES encrypted files."
@@ -13,7 +13,7 @@ maintainers = [
 packages = ["aesfile"]
 dependencies = [
   "pycryptodome",
-  "cofferfile",
+  "cofferfile>=2.0.0,<3",
 ]
 classifiers = [
   # How mature is this project? Common values are
@@ -55,7 +55,7 @@ doc = ["pdoc"]
 [project.urls]
 HomePage = "https://github.com/bibi21000/AesFile"
 Issues = "https://github.com/bibi21000/AesFile/issues"
-Changelog = "https://github.com/bibi21000/AesFile/blob/master/CHANGELOG.md"
+Changelog = "https://github.com/bibi21000/AesFile/blob/main/CHANGELOG.md"
 Documentation = "https://bibi21000.github.io/AesFile/"
 
 [build-system]

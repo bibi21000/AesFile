@@ -34,7 +34,7 @@ from aesfile import AesFile, AesCryptor
 
 CS = 64
 PAYLOAD = bytes(range(200))
-FAST = {"N": 2 ** 10}   # cheapest accepted KDF cost: the production profiles are slow by design
+FAST = {"N": 2 ** 10, "allow_weak": True}   # cheapest accepted KDF cost: the production profiles are slow by design
 KEY = os.urandom(32)
 
 
@@ -206,11 +206,11 @@ def test_key_material_is_not_in_repr_or_errors():
     assert secret not in repr(info.value) + str(info.value)
 
 
-def test_wiping_the_callers_key_buffer_after_opening_changes_nothing(request):
-    """FINDING v2-A-1 (OPEN): AesFile keeps a REFERENCE to a bytearray / memoryview key
-    and builds the AES object at every chunk. Zeroing the buffer after opening the
-    file (good hygiene) silently yields a file encrypted with an ALL-ZERO key."""
-    request.applymarker(pytest.mark.xfail(strict=True, reason="v2-A-1: key aliasing"))
+def test_wiping_the_callers_key_buffer_after_opening_changes_nothing():
+    """FINDING v2-A-1 (FIXED): AesFile used to keep a REFERENCE to a bytearray /
+    memoryview key and to build the AES object at every chunk. Zeroing the buffer
+    after opening the file (good hygiene) silently yielded a file encrypted with an
+    ALL-ZERO key. The key is now copied when the file is opened."""
     key = bytearray(os.urandom(32))
     original = bytes(key)
     buf = Keep()
@@ -221,15 +221,28 @@ def test_wiping_the_callers_key_buffer_after_opening_changes_nothing(request):
     assert dec(buf.getvalue(), key=original) == b"top secret" * 10
 
 
-def test_a_file_written_with_a_wiped_key_is_readable_with_zeros_characterization():
-    """Same finding, the consequence: what v2-A-1 produces today."""
+def test_a_file_written_with_a_wiped_key_is_not_readable_with_zeros():
+    """Same finding (v2-A-1, FIXED), the consequence: the all-zero key must NOT open
+    the file any more (it used to)."""
     key = bytearray(os.urandom(32))
     buf = Keep()
     f = AesFile(fileobj=buf, mode="wb", aes_key=key)
     key[:] = bytes(32)
     f.write(b"top secret")
     f.close()
-    assert dec(buf.getvalue(), key=bytes(32)) == b"top secret"
+    with pytest.raises(AuthenticationError):
+        dec(buf.getvalue(), key=bytes(32))
+
+
+def test_memoryview_key_is_copied_too():
+    raw = bytearray(os.urandom(32))
+    original = bytes(raw)
+    buf = Keep()
+    f = AesFile(fileobj=buf, mode="wb", aes_key=memoryview(raw))
+    raw[:] = bytes(32)
+    f.write(b"top secret")
+    f.close()
+    assert dec(buf.getvalue(), key=original) == b"top secret"
 
 
 # --------------------------------------------------------------- derive()
@@ -346,8 +359,7 @@ def test_tar_extraction_refuses_path_traversal(tmp_path):
 
 # --------------------------------------------- reachability of the DoS cap
 
-def test_max_chunk_size_must_be_reachable_from_the_public_class(request):
-    request.applymarker(pytest.mark.xfail(strict=True, reason="v2-C-2: not exposed", raises=TypeError))
+def test_max_chunk_size_must_be_reachable_from_the_public_class():
     with AesFile(fileobj=Keep(enc()), mode="rb", aes_key=KEY, max_chunk_size=1024) as f:
         assert f.read() == PAYLOAD
 
@@ -378,19 +390,32 @@ def test_bytes_like_keys_are_accepted(wrapper):
     assert dec(enc(key=wrapper(key)), key=key) == PAYLOAD
 
 
-def test_derive_key_len_must_be_a_valid_aes_size_characterization():
-    """v2-A-2 (Info): derive(key_len=20) returns a key the constructor then refuses."""
-    _salt, key = AesCryptor.derive("pw", key_len=20, **FAST)
-    assert len(key) == 20
-    with pytest.raises(ValueError):
-        AesCryptor(aes_key=key)
+@pytest.mark.parametrize("bad", [0, 1, 15, 17, 20, 31, 33, 64])
+def test_derive_key_len_must_be_a_valid_aes_size(bad):
+    """FINDING v2-A-2 (FIXED): derive(key_len=20) used to return a key which the
+    constructor then refused. It now fails at once, before any scrypt work."""
+    with pytest.raises(ValueError, match="16, 24 or 32"):
+        AesCryptor.derive("pw", key_len=bad, **FAST)
 
 
-def test_derive_cost_floor_is_weak_characterization():
-    """v2-C-3 (engine, Low): N=2**10 (1 MiB of RAM) is accepted by the scrypt floor."""
-    assert AesCryptor.derive("pw", N=2 ** 10)[1]
-    with pytest.raises(ValueError):
-        AesCryptor.derive("pw", N=2 ** 9)
+@pytest.mark.parametrize("good", [16, 24, 32])
+def test_derive_key_len_of_every_aes_size_gives_a_usable_key(good):
+    _salt, key = AesCryptor.derive("pw", key_len=good, **FAST)
+    assert len(key) == good
+    assert dec(enc(key=key), key=key) == PAYLOAD
+
+
+def test_derive_cost_floor_is_the_weakest_frozen_profile():
+    """FINDING v2-C-3 (FIXED): the scrypt floor was N=2**10 (1 MiB, 128x below the
+    OWASP minimum and 16x below the oldest frozen profile). It is now the weakest
+    frozen profile (N=2**14), and ``allow_weak=True`` lifts it on purpose."""
+    assert AesCryptor.kdf_floors()["N"] == min(
+        AesCryptor.KDF_PROFILES.params(n)["N"] for n in AesCryptor.KDF_PROFILES.numbers)
+    for n in (2 ** 9, 2 ** 10, 2 ** 13):
+        with pytest.raises(ValueError, match="allow_weak"):
+            AesCryptor.derive("pw", N=n)
+    assert AesCryptor.derive("pw", N=2 ** 14)[1]
+    assert AesCryptor.derive("pw", N=2 ** 10, allow_weak=True)[1]
 
 
 def test_nonces_are_fresh_for_every_chunk():

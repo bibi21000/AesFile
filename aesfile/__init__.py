@@ -14,6 +14,7 @@ from cofferfile import (  # noqa F401
     APPEND,
     CHUNK_SIZE,
     EXCLUSIVE,
+    MAX_CHUNK_SIZE,
     READ,
     WRITE,
     WRITE_BUFFER_SIZE,
@@ -35,6 +36,7 @@ class AesFile(EncryptFile):
             chunk_size=CHUNK_SIZE, write_buffer_size=WRITE_BUFFER_SIZE,
             aes_key=None, format_version=None, allow_legacy=True,
             atomic=False, verify_append=True, permissions=None, nofollow=False,
+            max_chunk_size=MAX_CHUNK_SIZE,
         ):
         """Constructor for the AesFile class.
 
@@ -69,6 +71,12 @@ class AesFile(EncryptFile):
         before appending, mode of the created file, and refusal of symbolic
         links.
 
+        ``max_chunk_size`` (reading) is the biggest encrypted chunk accepted, 64 MiB by
+        default. A reader allocates a chunk *before* it can authenticate it: lower it
+        (for example ``max_chunk_size=1024 * 1024``) when you open files you do not
+        trust and know the ``chunk_size`` they were written with. A file written with a
+        bigger ``chunk_size`` is then refused.
+
         A chunk which fails authentication (wrong key, modified data or
         header) raises :class:`AuthenticationError`.
         """
@@ -77,7 +85,8 @@ class AesFile(EncryptFile):
             cryptor='aes', aes_key=aes_key,
             format_version=format_version, allow_legacy=allow_legacy,
             atomic=atomic, verify_append=verify_append,
-            permissions=permissions, nofollow=nofollow)
+            permissions=permissions, nofollow=nofollow,
+            max_chunk_size=max_chunk_size)
 
     def __repr__(self):
         s = repr(self.myfileobj)
@@ -116,10 +125,13 @@ class AesCryptor(Cryptor):
         # truncated in write mode) by then. The key itself is never echoed.
         if not isinstance(aes_key, (bytes, bytearray, memoryview)) or len(aes_key) not in (16, 24, 32):
             raise ValueError("Invalid aes_key: must be 16, 24 or 32 bytes")
-        self.aes_key = aes_key
+        # Copy: a bytearray / memoryview given by the caller is mutable. Keeping a
+        # reference would silently encrypt with an all-zero key if the caller wipes
+        # its buffer after opening the file (finding v2-A-1).
+        self.aes_key = bytes(aes_key)
 
     KDF_PROFILES = KdfProfiles({
-        # Frozen profiles: never edit one, add a new one (see docs/UPGRADING.md).
+        # Frozen profiles: never edit one, add a new one (see UPGRADING.md).
         # 1: first releases (AES-128, 16 MiB).
         1: {'key_len': 16, 'N': 2 ** 14, 'r': 8, 'p': 1, 'salt_len': 16},
         # 2: AES-256, OWASP minimum for scrypt (128 MiB).
@@ -130,7 +142,7 @@ class AesCryptor(Cryptor):
 
     @classmethod
     def derive(cls, password, salt=None, key_len=None, N=None, r=None, p=None,
-            num_keys=1, *, profile=None, normalize=None):
+            num_keys=1, *, profile=None, normalize=None, allow_weak=False):
         """Derive a key from password (experimental)
         See https://pycryptodome.readthedocs.io/en/latest/src/protocol/kdf.html#scrypt
 
@@ -146,14 +158,18 @@ class AesCryptor(Cryptor):
         A caller-supplied ``salt`` must be bytes-like and at least
         ``salt_len`` bytes long (an empty or too-short salt would silently
         weaken the derivation); ``None`` generates ``salt_len`` random bytes.
-        Explicit ``N`` (>= 2**10), ``r`` (>= 8) and ``p`` (>= 1) cost
-        overrides are floored.
+        Explicit ``N``, ``r`` and ``p`` cost overrides are refused below the
+        weakest frozen profile (``N >= 2**14``, ``r >= 8``, ``p >= 1``, see
+        ``kdf_floors()``) unless ``allow_weak=True``.
 
         The profile and the salt are not stored in the encrypted file: keep
         them with it. Returns ``(salt, key)``.
         """
+        cls._check_kdf_floors(allow_weak, N=N, r=r, p=p)
         params = cls.kdf_params(profile, key_len=key_len, N=N, r=r, p=p, normalize=normalize)
-        cls._check_scrypt_costs(params['N'], params['r'], params['p'])
+        # A key the constructor would refuse is useless: fail here, not when it is used
+        if params['key_len'] not in (16, 24, 32):
+            raise ValueError(f"Invalid key_len: {params['key_len']!r} (must be 16, 24 or 32 for AES)")
         salt = cls._derive_salt(salt, params)
         password = cls._password_bytes(password, params.get('normalize'))
         return salt, cls._imp_Crypto_Protocol_KDF.scrypt(password, salt,
@@ -193,7 +209,8 @@ class AesCryptor(Cryptor):
 def open(filename, mode="rb", aes_key=None,
          encoding=None, errors=None, newline=None,
          chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True,
-         atomic=False, verify_append=True, permissions=None, nofollow=False):
+         atomic=False, verify_append=True, permissions=None, nofollow=False,
+         max_chunk_size=MAX_CHUNK_SIZE):
     """Open a AES file in binary or text mode.
 
     The filename argument can be an actual filename (a str or bytes object), or
@@ -219,6 +236,10 @@ def open(filename, mode="rb", aes_key=None,
 
     ``atomic``, ``verify_append``, ``permissions`` and ``nofollow`` are
     described in :class:`cofferfile.EncryptFile`.
+
+    ``max_chunk_size`` is the biggest encrypted chunk a reader accepts (default 64 MiB,
+    see :class:`cofferfile.Cryptor`): lower it to bound the memory used before a
+    chunk is authenticated.
     """
     return _open_t(filename, mode=mode,
          encoding=encoding, errors=errors, newline=newline,
@@ -226,4 +247,5 @@ def open(filename, mode="rb", aes_key=None,
          cryptor='aes', aes_key=aes_key,
          format_version=format_version, allow_legacy=allow_legacy,
          atomic=atomic, verify_append=verify_append,
-         permissions=permissions, nofollow=nofollow)
+         permissions=permissions, nofollow=nofollow,
+         max_chunk_size=max_chunk_size)

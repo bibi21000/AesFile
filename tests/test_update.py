@@ -154,7 +154,7 @@ def test_append_to_sealed_file_works(tmp_path, key):
 
 # --------------------------------------------------- derive
 
-LIGHT = {"N": 2 ** 10}
+LIGHT = {"N": 2 ** 10, "allow_weak": True}
 
 
 @pytest.mark.parametrize("empty", ["", b""])
