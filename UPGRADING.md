@@ -41,7 +41,7 @@ frozen profiles). Upgrade the programs which read the files first, together with
   `p >= 1`, else `ValueError`; `allow_weak=True` accepts a weaker cost on purpose, and gives the same key). `key_len` must be 16, 24 or 32 (finding v2-A-2: a key the
   constructor refuses is refused by `derive()`). Keys derived without overrides, or with a >= 16-byte salt
   and profile-level costs, are unchanged; the frozen profiles are untouched.
-* **Key copy (finding v2-A-1)** — the key is copied to immutable `bytes` when the file is opened: wiping a `bytearray` / `memoryview` key afterwards no longer changes the key used (it used to give a file encrypted with an all-zero key).
+* **Key copy (finding v2-A-1)** — the key is copied to immutable `bytes` when the file is opened: wiping a `bytearray` / `memoryview` key afterwards no longer changes the key used (found before the release, in unreleased code: the published 1.0.0 already copies the key, so no published version was affected).
 * **`max_chunk_size`** (finding v2-C-2) — new option of `open()`, of the class and of the `zstd` and
   `tar` layers: the biggest encrypted chunk a reader accepts (default 64 MiB). Lower it for files you do
   not trust. The `atomic=True` temporary name (v2-C-5), the entry point check (F-13) and the
