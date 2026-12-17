@@ -1,12 +1,9 @@
 # CircleCI pipeline of AesFile.
 #
 #   lint ──┬─> test (Python 3.9 ... 3.12, in parallel) ──> build (wheel + sdist)
-#          ├─> test_min (lowest supported Python, cofferfile and pycryptodome) ──> build
-#          └─> audit (pip-audit, never blocking)
+#          └─> test_min (lowest supported Python, cofferfile and pycryptodome) ──> build
 #
 # Secrets used: CODECOV_TOKEN (upload of the coverage and of the test results).
-# The publication jobs (TestPyPI / PyPI) are kept at the end of the file but are not
-# wired to any workflow: they need TWINE_USERNAME, TWINE_PASSWORD and TWINE_PROD_PASSWORD.
 version: 2.1
 
 executors:
@@ -135,37 +132,6 @@ jobs:
       - store_test_results:
           path: test-results
 
-  audit:
-    description: Audit the dependencies. Informative only, it never fails the pipeline.
-    executor: python
-    steps:
-      - checkout
-      - run:
-          name: Install the project and pip-audit
-          command: |
-            pip install --upgrade pip
-            pip install ".[zstd]"
-            pip list --exclude-editable --format freeze >requirements-audit.txt
-            pip install codecov-cli
-            pip install pip-audit
-      - run:
-          name: pip-audit
-          command: |
-            mkdir -p test-results/audit
-            pip-audit --requirement requirements-audit.txt --skip-editable \
-              --format junit >test-results/audit/pip-audit.junit.xml || true
-      - store_test_results:
-          path: test-results
-      - run:
-          name: codecov
-          when: always
-          command: |
-            codecovcli do-upload \
-              --report-type test_results \
-              --file test-results/audit/pip-audit.junit.xml \
-              --flag audit \
-              --token $CODECOV_TOKEN
-
   build:
     executor: python
     steps:
@@ -210,34 +176,6 @@ jobs:
       - store_artifacts:
           path: dist
 
-  testpypi_publish:
-    executor: python
-    steps:
-      - checkout
-      - run:
-          name: Install the build tools
-          command: pip install --upgrade pip build twine
-      - run:
-          name: Build package
-          command: python -m build
-      - run:
-          name: Upload
-          command: python -m twine upload --repository testpypi --verbose --user $TWINE_USERNAME --password $TWINE_PASSWORD dist/*
-
-  pypi_publish:
-    executor: python
-    steps:
-      - checkout
-      - run:
-          name: Install the build tools
-          command: pip install --upgrade pip build twine
-      - run:
-          name: Build package
-          command: python -m build
-      - run:
-          name: Upload
-          command: python -m twine upload --verbose --user $TWINE_USERNAME --password $TWINE_PROD_PASSWORD dist/*
-
 workflows:
   ci:
     jobs:
@@ -249,21 +187,5 @@ workflows:
               python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
       - test_min:
           requires: [lint]
-      - audit:
-          requires: [lint]
       - build:
           requires: [lint, test, test_min]
-#      - testpypi_publish:
-#          requires: [build]
-#          filters:
-#            branches:
-#              ignore: /.*/
-#            tags:
-#              only: /^.*[ab]+.*$/
-#      - pypi_publish:
-#          requires: [build]
-#          filters:
-#            branches:
-#              ignore: /.*/
-#            tags:
-#              only: /^[0-9.]+$/
