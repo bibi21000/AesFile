@@ -12,9 +12,149 @@ Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v3.0** (below, first) | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
+| **v4.0** (below, first) | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
+| v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
 | v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
+
+---
+
+## Report v4.0 — 2026-12-17
+
+| Field | Value |
+|---|---|
+| **Report version** | 4.0 — independent security and robustness reassessment |
+| **Date** | 2026-12-17 (UTC) |
+| **Auditor** | OpenAI — ChatGPT |
+| **Agent / model version** | GPT-6 |
+| **Repository** | https://github.com/bibi21000/AesFile |
+| **Reviewed baseline** | `e610739e41004e1392437ea2561b8ebaaf7c0654` (`main`, latest commit observed before branch creation) |
+| **Working branch** | `audit/aesfile-2026-12-17-gpt6` |
+| **Package version** | `aesfile 2.0.0` (`cofferfile>=2.0.0,<3`) |
+| **Scope** | AES wrapper and cryptor, public APIs, zstd/tar adapters, packaging, security policy, boundary tests, CI and release workflows, relevant shared-engine contracts |
+| **Threat model** | An attacker supplying, truncating, replaying or modifying encrypted files without the key; hostile caller parameters; resource exhaustion; local filesystem interference; dependency and CI/release supply-chain compromise |
+| **Method** | Source review of repository files and relevant CofferFile engine contracts; comparison against prior AesFile audit reports; inspection of CI/release configuration; adversarial boundary-test design |
+| **Execution status** | No local test suite, static analyzer, fuzz campaign, dependency scan, package-index comparison or built-artifact verification was executed in this pass. The new test is committed but awaits CI execution. |
+| **Limitations** | This is an AI-assisted source audit, not an independent certification or formal cryptographic review. Findings requiring runtime reproduction are explicitly identified as unverified. |
+
+### 1. Executive summary
+
+**Verdict: no new critical or high-severity cryptographic defect was established by this source review.** The current AES wrapper is materially stronger than the implementation described in the earlier reports: the mutable-key aliasing issue is fixed, the AES key length is validated, the key is copied into immutable `bytes`, the scrypt profile/cost controls are stricter, and the chunk-size ceiling is now configurable through the public plain, zstd and tar interfaces.
+
+This pass identifies **one medium-severity release-process defect**, **two low-severity supply-chain/reproducibility weaknesses**, and several informational residual limitations. The most concrete new finding is in `Makefile`: the release check prefixes the dirty-working-tree assertion with Make's error-ignoring `-` modifier. Consequently, a dirty tree does not stop `make release-check` as the author appears to intend.
+
+| Severity | New findings | Notes |
+|---|---:|---|
+| Critical | 0 | — |
+| High | 0 | — |
+| Medium | 1 | Release gate silently ignores a dirty working tree |
+| Low | 2 | Mutable GitHub Action references; floating CofferFile source in CI |
+| Info | 4 | Unbounded PyCryptodome dependency floor; broad backend exception mapping; documented stream substitution and legacy-format limitations |
+
+### 2. Architecture and source-level strengths
+
+* **Authenticated encryption.** `AesCryptor` uses AES-OCB. The encrypted chunk payload is laid out as authentication tag, 15-byte nonce and ciphertext. Suite 1 supplies the chunk header as OCB associated data, binding the format and cipher-suite fields to the authenticated payload. A header rewrite therefore cannot silently downgrade a suite-1 AES chunk to the legacy interpretation.
+* **Key ownership and validation.** The constructor accepts only bytes-like values of 16, 24 or 32 bytes and stores `bytes(aes_key)`, rather than retaining a caller-owned mutable `bytearray` or `memoryview`. Existing boundary tests check that mutating the caller's buffer after construction does not change the key used for later chunks. Existing tests also check that invalid keys do not truncate an existing destination.
+* **Password derivation.** The wrapper uses frozen, versioned scrypt profiles. The current default profile is AES-256 with `N=2**18`; explicit weak cost overrides below the weakest frozen profile are rejected unless the caller deliberately opts into `allow_weak=True`. Salt type/length and AES-usable `key_len` values are checked.
+* **Chunk/resource boundary.** The shared engine's default `MAX_CHUNK_SIZE` is 64 MiB. The wrapper now propagates `max_chunk_size` through `AesFile`, `aesfile.open()`, zstd and tar adapters. Existing `tests/test_max_chunk_size.py` exercises all three public layers and invalid values.
+* **Filesystem and archive handling.** Atomic writing, append verification, permissions and symlink refusal are delegated to the shared engine. The tar adapter uses `SafeExtractionMixin`; the project documentation correctly warns that extraction of untrusted archives requires a Python release containing the relevant `tarfile` security fixes.
+* **Error handling.** The AES key is not interpolated into the validation error. Existing tests cover wrong-key authentication failures and key secrecy in representations/errors.
+* **Packaging.** The current `pyproject.toml` declares `cofferfile>=2.0.0,<3`, resolving the missing engine lower bound reported in the older AesFile report. The package metadata reports version 2.0.0.
+
+These are source-level confirmations and reviews of existing tests, not claims that this pass reran those tests.
+
+### 3. New findings
+
+#### A4-1 — Medium — Release check ignores a dirty working tree
+
+* **Where:** `Makefile`, target `release-check`.
+* **Evidence:** the working-tree assertion is written as `-@test -z "$(git status --porcelain)" ...`. In GNU Make, the leading `-` tells Make to ignore a non-zero exit status from that recipe line. The shell's error branch can print its message and exit 1, but Make deliberately continues.
+* **Impact:** `make release-check` can report success even when tracked or untracked local changes exist. This weakens the release gate and can cause the maintainer to believe the checkout is clean when it is not. The later tag/build is based on committed Git state, not arbitrary working-tree changes, so this is primarily a release-integrity and operator-assurance defect rather than proof that uncommitted code is published.
+* **Recommendation:** remove the leading `-` from this assertion. Add a shell-level regression check that creates an untracked file and a modified tracked file in turn, invokes the release-check guard, and asserts a non-zero exit. Keep the existing clean-tree and `HEAD == origin/main` checks.
+* **Verification:** identified by inspection of the current Makefile; not executed in this pass.
+
+#### A4-2 — Low — Third-party GitHub Actions are not consistently pinned to immutable commits
+
+* **Where:** `.github/workflows/python-publish.yml` and `.github/workflows/codeql.yml`.
+* **Evidence:** the release workflow references actions by movable version tags, including `actions/checkout@v7`, `actions/setup-python@v7`, `actions/upload-artifact@v7`, `actions/download-artifact@v8` and `pypa/gh-action-pypi-publish@release/v1`. The CodeQL workflow similarly uses `actions/checkout@v7` and `github/codeql-action/*@v4`. By contrast, `.github/workflows/static.yml` already pins its actions to full commit SHAs.
+* **Impact:** a tag can be moved by its publisher or compromised upstream account. A malicious change to an action used in a publishing workflow could execute with the workflow's granted permissions, including the OIDC publishing permission in the publish jobs. This is a supply-chain exposure, not evidence that any referenced action is currently malicious.
+* **Recommendation:** pin every third-party action to a verified full commit SHA and retain the human-readable version comment. Use Dependabot or an equivalent controlled update process to refresh pins. Keep `contents: read` at workflow scope and the existing job-scoped `id-token: write` / `contents: write` permissions.
+
+#### A4-3 — Low — CircleCI installs the shared engine from a floating default branch
+
+* **Where:** `.circleci/config.yml`, shared `install` command.
+* **Evidence:** CI executes `pip install cofferfile@git+https://github.com/bibi21000/CofferFile` without a tag or commit reference. The AesFile package metadata, in contrast, declares the supported engine range `cofferfile>=2.0.0,<3`.
+* **Impact:** the dependency used by a CI run can change without any AesFile commit, so a rerun of the same AesFile revision may exercise different engine code. It also does not prove compatibility with the lowest supported released CofferFile version. This makes failures and security claims harder to reproduce.
+* **Recommendation:** pin CI's integration dependency to a specific CofferFile release or immutable commit, and add a separate compatibility job against the minimum supported `cofferfile` version. Keep a distinct integration job against the current engine development branch if early cross-project regression detection is desired.
+
+### 4. Informational observations and residual risks
+
+#### A4-4 — Info — PyCryptodome has no declared lower version bound
+
+* **Where:** `pyproject.toml`, `project.dependencies`.
+* **Evidence:** the dependency is declared as `pycryptodome` without a minimum version, unlike the bounded CofferFile engine dependency.
+* **Impact:** package resolution may select an old PyCryptodome release that has not been tested with the current wrapper or may contain subsequently fixed defects. This audit did not identify a specific vulnerable version and did not run `pip-audit`.
+* **Recommendation:** declare the oldest PyCryptodome version actually tested and keep a CI matrix that exercises that floor and a current release. Avoid inventing a version floor without compatibility evidence.
+
+#### A4-5 — Info — Backend `ValueError` is broadly classified as an authentication failure
+
+* **Where:** `AesCryptor.auth_errors()` returns `(ValueError,)`.
+* **Impact:** any `ValueError` raised inside the backend decrypt path is translated into the common authentication error, not only an invalid OCB tag. This can hide an unexpected backend/API misuse behind a wrong-key-or-modified-data diagnosis. The current decrypt path uses a fixed 15-byte nonce slice and validates AES key sizes, so this is not evidence of a remotely exploitable flaw.
+* **Recommendation:** if PyCryptodome exposes a narrower stable authentication exception for OCB, prefer it. Otherwise keep the catch narrowly scoped around `decrypt_and_verify`, and add tests proving that unrelated programming/configuration errors are not mislabeled.
+
+#### A4-6 — Info — Complete encrypted streams are not bound to an application-level file identity
+
+* **Where:** shared CofferFile chunk format; inherited by AesFile.
+* **Impact:** stream sequencing detects chunk removal, duplication, reordering and cross-stream chunk splicing inside an open stream. It does not by itself bind a complete valid stream to a particular filename, database record or logical object. A complete stream encrypted with the same key can be replayed or substituted as another object.
+* **Status:** this is already described in the project's shared-engine security policy; it is not a newly discovered defect.
+* **Recommendation:** when object identity matters, authenticate an application-level object identifier (and, where appropriate, a version/context string) as part of the encrypted plaintext or associated application protocol.
+
+#### A4-7 — Info — Legacy suite-0 compatibility remains enabled by default
+
+* **Where:** `AesFile.__init__` and `aesfile.open()`, `allow_legacy=True` by default.
+* **Impact:** old suite-0 files remain readable for compatibility, but their chunk headers were not authenticated as OCB associated data. The suite-1 header-authentication guarantee must not be generalized to those legacy files.
+* **Status:** documented migration limitation. The public API already offers `allow_legacy=False`; the engine's migration guidance explains how to identify and rewrite old files.
+* **Recommendation:** migrate legacy files and use `allow_legacy=False` for sensitive deployments once compatibility requirements permit it. Consider changing the default only in a planned breaking release.
+
+### 5. Previous findings — status reassessment
+
+| Previous finding | Status in the current source review | Evidence / note |
+|---|---|---|
+| v2-A-1 — mutable caller-owned AES key buffer | **Fixed** | `self.aes_key = bytes(aes_key)`; regression tests exist in `tests/test_audit_boundaries.py`. |
+| v2-A-2 — invalid `derive(key_len=...)` output | **Fixed** | `derive()` accepts only AES key lengths 16, 24 or 32; boundary tests cover invalid and valid lengths. |
+| v2-A-3 — broad `ValueError` authentication mapping | **Still informational** | `auth_errors()` still returns `(ValueError,)`; see A4-5. |
+| v2-C-1 — AES suite-1 header downgrade | **Not affected** | AES-OCB authenticates the header as associated data. |
+| v2-C-2 — no public `max_chunk_size` option | **Fixed** | Option is propagated through plain, zstd and tar APIs; `tests/test_max_chunk_size.py` covers the adapters. |
+| v2-C-3 — weak scrypt cost floor | **Hardened** | Explicit overrides below the weakest frozen profile are rejected unless `allow_weak=True`; the default profile remains stronger. |
+| v2-C-4 — whole-stream substitution | **Documented limitation** | Application-level file identity is not bound; see A4-6. |
+| v2-C-6 — missing CofferFile dependency lower bound | **Fixed in metadata** | Current requirement is `cofferfile>=2.0.0,<3`; package-index/release-artifact parity was not checked in this pass. |
+| v2-C-7 — generic security reporting policy | **Resolved in current policy** | Current `SECURITY.md` provides a private GitHub vulnerability-reporting route and a support policy. |
+
+The old reports below this section remain archived and unmodified.
+
+### 6. Boundary test added in this pass
+
+* **File:** `tests/test_gpt6_boundaries.py`.
+* **New test:** `test_chunk_size_limit_is_inclusive_at_the_exact_boundary`.
+* **Boundary:** an encrypted-chunk header declares a 31-byte payload and the reader is configured with `max_chunk_size=31`. The size is exactly at the configured ceiling, so the parser must pass the size check and reach AES-OCB authentication (the deliberately invalid payload then raises `AuthenticationError`). The existing adjacent test declares `MAX_CHUNK_SIZE + 1` and expects an immediate oversized-chunk `ValueError`.
+* **Purpose:** pins the distinction between `size == max_chunk_size` and `size > max_chunk_size`, preventing an accidental off-by-one regression.
+* **Execution:** **not run by this agent**. CI must execute this test before its result can be reported as passing.
+
+### 7. Prioritized recommendations
+
+1. **Fix A4-1 first:** remove the error-ignoring Make modifier from the dirty-tree guard and add a release-check regression test.
+2. **Harden the publishing supply chain:** pin release and CodeQL actions to full commit SHAs, with controlled automated updates.
+3. **Make CI reproducible:** pin the CofferFile integration dependency and test the minimum supported released engine.
+4. **Set a tested PyCryptodome lower bound** and exercise it in CI.
+5. Keep the documented legacy-format migration and application-level stream-identity limitations visible to users who process untrusted encrypted files.
+
+### 8. Verification record
+
+* Repository default branch observed as `main`; baseline commit: `e610739e41004e1392437ea2561b8ebaaf7c0654`.
+* Read the AES wrapper, zstd/tar adapters, package metadata, security policy, changelog, Makefile, CircleCI config, GitHub Actions workflows and relevant existing boundary tests.
+* Reviewed the relevant shared-engine contracts for chunk framing, AES associated data and the configurable encrypted-chunk size ceiling.
+* Added one deterministic boundary test. No production cryptographic code was modified.
+* No tests, ruff, bandit, pip-audit, fuzzing, package build or PyPI artifact comparison were executed by this agent. No pass/fail count is claimed.
 
 ---
 
