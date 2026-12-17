@@ -7,11 +7,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
-### Security
 
-- Requires `pycryptodome>=3.17`. Up to 3.16, pycryptodome ignores the last byte of a 15-byte AES-OCB nonce: a modified byte was accepted and the plaintext unchanged (finding A5-1). A CI job now runs the tests with the lowest supported `cofferfile`, `pycryptodome` and Python.
-
-## [2.0.0] - 2026/12/13
+## [2.0.0] - 2026/12/17
 
 ### Added
 
@@ -37,6 +34,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### Documentation
 
 - UPGRADING.md has a 1.0.x to 2.0 section.
+
+### Security
+
+- Requires `pycryptodome>=3.17`. Up to 3.16, pycryptodome ignores the last byte of a 15-byte AES-OCB nonce: a modified byte was accepted and the plaintext unchanged (finding A5-1). A CI job now runs the tests with the lowest supported `cofferfile`, `pycryptodome` and Python.
 
 
 ## [1.0.0] - 2026/12/06
