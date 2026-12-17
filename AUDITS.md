@@ -12,10 +12,128 @@ Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v4.0** (below, first) | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
+| **v5.0** (below, first) | 2026-12-17 | Claude (Anthropic) | Claude Sonnet 5.5 |
+| v4.0 | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
 | v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
 | v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
+
+---
+
+## Report v5.0 — 2026-12-17
+
+| Field | Value |
+|---|---|
+| **Report version** | 5.0 — verification pass of v4.0, execution of the test suite, remediation of A5-1 and A5-3 |
+| **Date** | 2026-12-17 (UTC) |
+| **Auditor** | Claude — AI assistant by Anthropic |
+| **Agent / model version** | Claude Sonnet 5.5 (`claude-sonnet-5-5`) |
+| **Repository** | https://github.com/bibi21000/AesFile |
+| **Reviewed baseline** | `69a1819` (`main`, merge of PR #8, the v4.0 audit branch) |
+| **Scope** | Verification of every finding of v4.0 against the checked-out source; execution of what v4.0 could not run; PyCryptodome version floor; release parity with PyPI and Git tags; remediation patch for A5-1 and A5-3 |
+| **Environment** | Python 3.12.3, Linux; `cofferfile` 2.0.1 (PyPI release, **not** the engine `main` branch used by CircleCI); `pycryptodome` 4.8.0 unless stated; `pyzstd` 0.20.1 |
+| **Limitations** | AI-assisted review, not a formal cryptographic review. Only Python 3.12 was exercised (the CI matrix 3.9–3.14 was not reproduced). No fuzzing campaign. `bandit`, `ruff` and `pip-audit` were run with default settings of the Makefile targets. The CircleCI jobs added or changed by the remediation (notably `test_min` on Python 3.9) **have not been run on CircleCI**; their commands were run locally on Python 3.12. |
+
+### 1. Executive summary
+
+**Verdict: v4.0 is confirmed. No critical or high finding.** All three v4.0 findings
+(A4-1, A4-2, A4-3) and observation A4-5 were checked against the source and are
+accurate. This pass adds **one low-severity finding with reproducible evidence**
+(a PyCryptodome version floor is needed: A5-1), **one release-process finding**
+(the 2.0.0 hardening is not what `pip install aesfile` delivers: A5-2) and
+**one CI hygiene item** (A5-3). A4-4 is reclassified from Info to Low.
+**A5-1 and A5-3 are fixed by the patch that accompanies this report**
+(pending execution on CircleCI); A4-1, A4-2, A4-3 and A5-2 remain open.
+
+| Severity | Findings | Status |
+|---|---|---|
+| Critical / High | none | — |
+| Medium | A4-1 (confirmed): dirty-tree gate ignored | Open |
+| Medium | A5-2: 2.0.0 not published | Open |
+| Low | A4-2 (confirmed): unpinned GitHub Actions | Open |
+| Low | A4-3 (confirmed): floating engine in CircleCI | Open |
+| Low | A5-1 (was A4-4, Info): no PyCryptodome floor | **Fixed in the accompanying patch** |
+| Info | A5-3: CircleCI refers to extras that do not exist | **Fixed in the accompanying patch** |
+
+### 2. Execution results (v4.0 declared none)
+
+| Check | Result |
+|---|---|
+| `pytest` (full suite, PyPI `cofferfile` 2.0.1, `pycryptodome` 4.8.0) | **269 passed** |
+| `tests/test_gpt6_boundaries.py` (incl. the v4.0 inclusive-boundary test) | **2 passed** |
+| `ruff check aesfile/` (Makefile target) | clean |
+| `bandit -r aesfile` (Makefile target) | no issue |
+| `pip-audit` (installed environment) | no known vulnerability reported for the dependencies |
+
+After the remediation (section 5), the same checks were repeated: full suite **269 passed** with the lowest supported dependencies (`pycryptodome` 3.17 and `cofferfile` 2.0.0 installed together) and with `pycryptodome` 3.18.0, 3.19.0 and 4.8.0; `ruff check aesfile/` still clean.
+
+The v4.0 boundary test passes, which also confirms that the declared size is
+compared with `>` and not `>=` to `max_chunk_size`.
+
+### 3. Verification of v4.0 findings
+
+| ID | v4.0 claim | Verified | Evidence |
+|---|---|---|---|
+| A4-1 | `Makefile` `release-check` ignores a dirty tree (`-@test -z …`) | **Confirmed, reproduced**, open | Line 79 starts with `-@test`. A minimal makefile with the same construct prints the error message and then continues with exit code 0; the same recipe without `-` stops with exit code 2. `release` depends on `release-check`, so `make release` is also affected. |
+| A4-2 | Actions in `python-publish.yml` and `codeql.yml` are not pinned to SHAs | **Confirmed**, open | 8 movable references in `python-publish.yml` (`checkout@v7`, `setup-python@v7`, `upload-artifact@v7`, `download-artifact@v8` ×3, `pypa/gh-action-pypi-publish@release/v1` ×2) and 3 in `codeql.yml`. `static.yml` is pinned. **Complement:** `.github/dependabot.yml` already has a weekly `github-actions` ecosystem, which also updates SHA pins; pinning therefore adds no maintenance burden. |
+| A4-3 | CircleCI installs `cofferfile` from the floating default branch | **Confirmed**, open | `.circleci/config.yml`, `install` command: `pip install cofferfile@git+https://github.com/bibi21000/CofferFile`. It runs before `pip install -e .`, so a future 3.x development branch would also break the build against `cofferfile>=2.0.0,<3`. A released `cofferfile` 2.0.1 exists on PyPI. |
+| A4-4 | PyCryptodome has no lower bound | **Confirmed, reclassified Low** | See A5-1. |
+| A4-5 | `auth_errors()` returns `(ValueError,)` | **Confirmed** | `aesfile/__init__.py`: `return (ValueError,)`; the `try` scope is the engine's decrypt path. Unchanged, remains Info. |
+| v2-A-1 | Mutable key aliasing | **Fixed** (confirmed) | `self.aes_key = bytes(aes_key)`. |
+| v3.0 note | Changelog links point at `master` | **Fixed** | No remaining `master` reference in `CHANGELOG.md`, `README.md`, `UPGRADING.md`, `SECURITY.md`, `pyproject.toml`. |
+
+### 4. New findings
+
+#### A5-1 — Low (was A4-4, Info) — **Fixed in the accompanying patch** — A PyCryptodome floor is needed: OCB nonce is not fully authenticated on ≤ 3.16
+
+* **Where:** `pyproject.toml`, `dependencies = ["pycryptodome", …]`.
+* **Evidence (raw library, without AesFile):** with a 15-byte nonce and associated data, flipping **any of the 8 bits of the last nonce byte** still passes `decrypt_and_verify` and returns the original plaintext on `pycryptodome` **3.16.0**. On **3.17** and **4.8.0** none of the 120 single-bit nonce modifications is accepted.
+* **Evidence (AesFile):** `tests/test_audit_boundaries.py::test_two_bit_flips_per_byte_never_change_the_plaintext` **fails** on 3.9.0, 3.10.1, 3.15.0 and 3.16.0 (offset 62, the last nonce byte of the first chunk, is accepted) and passes on 3.17, 3.18, 3.19, 3.20 and 4.8.0. The rest of the suite passes on 3.9.0, 3.10.1, 3.15.0, 3.17, 3.18.0, 3.19.0 and 3.20.0 (full suite, 268 or 269 passed); on 3.16.0 only this test and the raw-library check were run.
+* **Impact:** the plaintext integrity is not broken (the plaintext is unchanged and the tag is verified), and the practical confidentiality risk is negligible. But the encoded stream is malleable (several byte strings decode to the same data), the effective nonce is 112 bits instead of the documented 120, and the project's claim that only reserved header words can be altered is false on those versions. With no lower bound, `pip` can legitimately resolve an old release.
+* **Not established:** the root cause inside PyCryptodome was not analysed; the floor of 3.17 is empirical. Releases older than 3.9 do not import on Python 3.12 and were not evaluated.
+* **Fix applied:** `pyproject.toml` now requires `pycryptodome>=3.17` (with a comment pointing to this finding); a new CircleCI job `test_min` installs exactly the lowest supported `pycryptodome` (3.17), `cofferfile` (2.0.0) and Python (3.9), checks via `importlib.metadata` that these versions were not upgraded, and runs the full suite; `build` now requires it. `CHANGELOG.md` (`[Unreleased]`, *Security*) and `SECURITY.md` (AES-OCB specifics) document the floor. Locally, on Python 3.12: 3.17 + 2.0.0 together give 269 passed, and `pip install -e .` upgrades a preinstalled 3.16.0 to the current release.
+* **Remaining:** the `test_min` job has not run on CircleCI (Python 3.9 in particular); the bounds are duplicated between `pyproject.toml` and `.circleci/config.yml` and must be kept equal by hand. No runtime version self-check was added: an environment assembled without `pip` can still load an older PyCryptodome.
+
+#### A5-2 — Medium — The 2.0.0 hardening is not what `pip install aesfile` delivers
+
+* **Evidence:** `pip index versions aesfile` lists **1.0.0** as the latest release; `git ls-remote --tags` shows `v1.0.0` as the last tag. `pyproject.toml` and `CHANGELOG.md` (`## [2.0.0] - 2026/12/13`) declare 2.0.0. In the same environment `cofferfile` 2.0.1 is on PyPI.
+* **Impact:** everything v4.0 section 5 marks as "Fixed" (key copy, `derive()` validation, `max_chunk_size`, suite 1, `0600`, `cofferfile>=2.0.0,<3`) is true of `main` only. This is the same situation as v2-C-6, recurring after 2.0.0.
+* **Caveat:** this may simply mean the release is pending; the check reflects the state observed on 2026-12-17.
+* **Recommendation:** publish `v2.0.0` through the existing `python-publish.yml` (do not upload by hand: provenance attestation would be lost), then compare the wheel/sdist contents with the Git tag. Until then, state in v4.0 section 5 that the status refers to `main`, not to the published package.
+
+#### A5-3 — Info — **Fixed in the accompanying patch** — CircleCI refers to extras that do not exist
+
+* **Where:** `.circleci/config.yml`: `pip install .[cli]`, `pip install .[fido]` (job `audit`), `"$(ls dist/*.whl)[cli]"` (clean-wheel check, step named "start the CLI").
+* **Evidence:** `pyproject.toml` defines only `test`, `build`, `zstd` and `doc`. These lines look copied from a sibling project.
+* **Impact:** pip ignores unknown extras with a warning, so nothing fails, but the `pip-audit` job does not audit `pyzstd`, and the clean-wheel smoke test imports only `aesfile` (it neither starts a CLI nor exercises the zstd/tar layers).
+* **Fix applied:** job `audit` installs `".[zstd]"`; job `build` installs the wheel with `[zstd]`, the step is renamed and runs an encrypt/decrypt round trip of 100 000 random bytes through `aesfile.open` and `aesfile.zstd.open`. The round trip was run locally on a wheel-equivalent clean environment (passes). The tar layer is not covered by this smoke test.
+
+### 5. Remediation applied in this pass
+
+Files changed by the accompanying patch (no cryptographic code under `aesfile/` was modified):
+
+| File | Change | Finding |
+|---|---|---|
+| `pyproject.toml` | `pycryptodome` → `pycryptodome>=3.17` | A5-1 |
+| `.circleci/config.yml` | new job `test_min` (Python 3.9, `pycryptodome==3.17`, `cofferfile==2.0.0`, bounds assertion); `build` requires it | A5-1 (also exercises the lowest `cofferfile`, partly addressing the second half of A4-3) |
+| `.circleci/config.yml` | `audit` and `build` use `.[zstd]`; clean-wheel step runs an encrypt/decrypt round trip | A5-3 |
+| `CHANGELOG.md` | `[Unreleased]` → *Security* entry | A5-1 |
+| `SECURITY.md` | floor documented in *AES-OCB specifics* | A5-1 |
+| `AUDITS.md` | this report | — |
+
+### 6. Prioritized recommendations (remaining)
+
+1. **A4-1:** remove the `-` in front of `@test -z "$$(git status --porcelain)"` (Makefile line 79) and add the regression check described in v4.0.
+2. **A5-2:** publish and verify 2.0.0, or document that the status table concerns `main`. Move the `[Unreleased]` CHANGELOG entry under `[2.0.0]` if the floor ships with it (`release-check` requires `[Unreleased]` to be empty).
+3. **A4-2:** pin the 11 remaining action references to full SHAs; Dependabot is already in place.
+4. **A4-3:** pin the CircleCI engine to a release (or tag) and keep a separate non-blocking job on the engine `main`; `test_min` already covers the lowest released engine.
+5. Run the new CircleCI jobs once and confirm they are green.
+
+### 7. Verification record
+
+* Repository cloned at `69a1819`; read: `AUDITS.md`, `pyproject.toml`, `Makefile`, `aesfile/__init__.py`, `.circleci/config.yml`, the three workflows, `dependabot.yml`, `CHANGELOG.md`, `SECURITY.md`, `tests/test_gpt6_boundaries.py`.
+* A4-1 reproduced on a minimal makefile; A5-1 reproduced on the raw library and through the test suite on 3.9.0, 3.10.1, 3.15.0, 3.16.0, 3.17, 3.18, 3.19, 3.20 and 4.8.0.
+* Remediation commands were run locally on Python 3.12 (lowest-version environment, recent environment, `ruff`, YAML validation). The remediation patch was checked with `git apply --check` on a fresh clone. No cryptographic code was modified. No fuzzing was performed.
 
 ---
 

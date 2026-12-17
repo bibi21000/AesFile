@@ -73,6 +73,8 @@ audit.
 * The cipher is AES in OCB mode, from `pycryptodome`. **It is not part of a
   FIPS-validated module**: do not use this package where FIPS 140 validated
   cryptography is required.
+* `pycryptodome>=3.17` is required. Older releases ignore the last byte of a 15-byte
+  OCB nonce, so a modified nonce byte was accepted (the plaintext stayed unchanged).
 * The nonce (15 bytes) is drawn at random for every chunk. A repeat under one key
   is astronomically unlikely at any realistic volume, but it is not impossible by
   construction: that is the usual assumption of random-nonce designs.

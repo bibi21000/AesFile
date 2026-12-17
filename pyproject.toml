@@ -12,7 +12,9 @@ maintainers = [
 ]
 packages = ["aesfile"]
 dependencies = [
-  "pycryptodome",
+  # >= 3.17: before it, the last byte of a 15-byte AES-OCB nonce is ignored by
+  # pycryptodome (a modified nonce byte is still accepted). Finding A5-1.
+  "pycryptodome>=3.17",
   "cofferfile>=2.0.0,<3",
 ]
 classifiers = [
