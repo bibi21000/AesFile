@@ -23,14 +23,6 @@ executors:
     working_directory: ~/project
 
 commands:
-  system-deps:
-    description: Install the Ubuntu packages needed by pyperclip (xclip) and fido2[pcsc] (pcsclite).
-    steps:
-      - run:
-          name: Install Ubuntu dependencies
-          command: |
-            sudo apt-get update
-            sudo apt-get install --no-install-recommends -y xclip libpcsclite-dev
 
   install:
     description: Install aesfile with the given extras, with a cache of the pip downloads.
@@ -40,7 +32,6 @@ commands:
         type: string
         default: "zstd,test"
     steps:
-      - system-deps
       - run:
           name: Record the Python version (cache key)
           command: python --version > /tmp/python-version
@@ -149,7 +140,6 @@ jobs:
     executor: python
     steps:
       - checkout
-      - system-deps
       - run:
           name: Install the project and pip-audit
           command: |
