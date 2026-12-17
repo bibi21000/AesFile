@@ -157,7 +157,7 @@ jobs:
             pip install ".[zstd]"
             pip list --exclude-editable --format freeze >requirements-audit.txt
             pip install codecov-cli
-            pip install pip-audit@git+https://github.com/bibi21000/pip-audit@format_junit
+            pip install pip-audit
       - run:
           name: pip-audit
           command: |
