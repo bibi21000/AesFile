@@ -12,7 +12,8 @@ Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v4.0** (below, first) | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |\n| v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
+| **v4.0** (below, first) | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
+| v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
 | v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
 
