@@ -49,7 +49,7 @@ This pass identifies **one medium-severity release-process defect**, **two low-s
 | High | 0 | — |
 | Medium | 1 | Release gate silently ignores a dirty working tree |
 | Low | 2 | Mutable GitHub Action references; floating CofferFile source in CI |
-| Info | 3 | Unbounded PyCryptodome dependency floor; broad backend exception mapping; documented stream/legacy limitations |
+| Info | 4 | Unbounded PyCryptodome dependency floor; broad backend exception mapping; documented stream substitution and legacy-format limitations |
 
 ### 2. Architecture and source-level strengths
 
