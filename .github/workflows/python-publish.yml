@@ -7,6 +7,12 @@
 #  - Trusted Publisher déclaré sur https://pypi.org et https://test.pypi.org
 #    (projet aesfile, workflow "python-publish.yml", environnement "pypi" / "testpypi")
 #  - Environnements GitHub "pypi" et "testpypi" créés (Settings > Environments)
+#
+# TestPyPI n'est qu'une répétition : son échec (Trusted Publisher absent, incident...)
+# ne bloque PAS la publication sur PyPI, il reste visible dans le job. Ne jamais
+# contourner le workflow par un `twine upload` manuel : il n'a pas d'attestation de
+# provenance (PyPI affiche alors "Loss of provenance"), et elle ne peut pas être
+# ajoutée après coup.
 
 name: Publish Python package
 
@@ -52,6 +58,8 @@ jobs:
 
   publish-testpypi:
     needs: build
+    # Répétition non bloquante : si ce job échoue, le run reste vert et PyPI est publié.
+    continue-on-error: true
     runs-on: ubuntu-latest
     environment:
       name: testpypi
@@ -59,7 +67,7 @@ jobs:
     permissions:
       id-token: write   # Trusted Publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-dists
           path: dist/
@@ -72,7 +80,9 @@ jobs:
           skip-existing: true
 
   publish-pypi:
-    needs: publish-testpypi
+    # Après TestPyPI, mais sans dépendre de son succès : seul le build doit avoir réussi.
+    needs: [build, publish-testpypi]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: pypi
@@ -80,7 +90,7 @@ jobs:
     permissions:
       id-token: write   # Trusted Publishing
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-dists
           path: dist/
@@ -96,7 +106,7 @@ jobs:
     permissions:
       contents: write   # création de la release
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-dists
           path: dist/

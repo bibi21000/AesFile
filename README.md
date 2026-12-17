@@ -173,9 +173,9 @@ Or to compress and crypt
 
 ## Security
 
-* Read [SECURITY.md](SECURITY.md): how to report a vulnerability, what is protected and what is not.
+* Read [SECURITY.md](https://github.com/bibi21000/AesFile/blob/main/SECURITY.md): how to report a vulnerability, what is protected and what is not.
 * **Upgrading from 1.x**: 2.0 is a major release, the files it writes can not be read by 1.0.x
-  ([UPGRADING.md](UPGRADING.md)).
+  ([UPGRADING.md](https://github.com/bibi21000/AesFile/blob/main/UPGRADING.md)).
 * Opening a file you do not trust: lower `max_chunk_size`, and do not act on the data before the end
   of the file was read without error.
 * Extracting an untrusted tar archive needs a patched Python (3.9.23, 3.10.18, 3.11.13, 3.12.11,
