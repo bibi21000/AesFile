@@ -1,6 +1,6 @@
 [project]
 name = "aesfile"
-version = "2.0.0"
+version = "2.0.1"
 requires-python = ">= 3.9"
 readme = "README.md"
 description = "A python xxxFile like ( ie GzipFile, BZ2File, ...) for manipulating AES encrypted files."
@@ -15,7 +15,7 @@ dependencies = [
   # >= 3.17: before it, the last byte of a 15-byte AES-OCB nonce is ignored by
   # pycryptodome (a modified nonce byte is still accepted). Finding A5-1.
   "pycryptodome>=3.17",
-  "cofferfile>=2.0.0,<3",
+  "cofferfile>=2.0.2,<3",
 ]
 classifiers = [
   # How mature is this project? Common values are

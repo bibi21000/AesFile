@@ -103,7 +103,9 @@ jobs:
   test_min:
     description: >
       Run the tests with the lowest versions declared in pyproject.toml (Python,
-      cofferfile, pycryptodome). Keep the pins below equal to those lower bounds.
+      cofferfile, pycryptodome...). Nothing to keep in sync: the lower bounds are read
+      from pyproject.toml by .circleci/min_requirements.py. The Python of the executor
+      below must be the lowest one of `requires-python` (checked).
     executor:
       name: python
       version: "3.9"
@@ -112,18 +114,12 @@ jobs:
       - run:
           name: Install the lowest supported dependencies
           command: |
-            pip install --upgrade pip
-            pip install "pycryptodome==3.17" "cofferfile==2.0.0"
-            pip install -e ".[zstd,test]"
+            pip install --upgrade pip tomli packaging
+            python .circleci/min_requirements.py constraints zstd | tee /tmp/min-constraints.txt
+            pip install -c /tmp/min-constraints.txt -e ".[zstd,test]"
       - run:
           name: Check that the lower bounds are really the ones tested
-          command: |
-            python - \<<'PY'
-            from importlib.metadata import version
-            expected = {"pycryptodome": "3.17", "cofferfile": "2.0.0"}
-            found = {name: version(name) for name in expected}
-            assert found == expected, f"a lower bound was upgraded: {found}"
-            PY
+          command: python .circleci/min_requirements.py check zstd
       - run:
           name: pytest (lowest versions)
           command: |
