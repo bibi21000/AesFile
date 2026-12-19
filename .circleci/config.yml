@@ -105,10 +105,14 @@ jobs:
       Run the tests with the lowest versions declared in pyproject.toml (Python,
       cofferfile, pycryptodome...). Nothing to keep in sync: the lower bounds are read
       from pyproject.toml by .circleci/min_requirements.py. The Python of the executor
-      below must be the lowest one of `requires-python` (checked).
+      given by the workflow must be the lowest one of `requires-python` (checked).
+    parameters:
+      python-version:
+        description: Lowest supported Python minor version (same as `requires-python`).
+        type: string
     executor:
       name: python
-      version: "3.9"
+      version: << parameters.python-version >>
     steps:
       - checkout
       - run:
@@ -183,5 +187,6 @@ workflows:
               python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
       - test_min:
           requires: [lint]
+          python-version: "3.9"
       - build:
           requires: [lint, test, test_min]
