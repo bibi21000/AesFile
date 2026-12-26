@@ -10,6 +10,11 @@ __email__ = 'bibi21000@gmail.com'
 
 __all__ = ["AesCryptor", "AesFile", "AuthenticationError", "open"]
 
+import errno
+import io
+import os
+import warnings
+
 from cofferfile import (  # noqa F401
     APPEND,
     CHUNK_SIZE,
@@ -21,10 +26,13 @@ from cofferfile import (  # noqa F401
     AuthenticationError,
     Cryptor,
     EncryptFile,
-    _open_t,
+    IntegrityError,
+    _TextFile,
+    text_encoding,
 )
 from cofferfile.decorator import reify
 from cofferfile.kdf import KdfProfiles
+
 
 class AesFile(EncryptFile):
     """
@@ -48,11 +56,9 @@ class AesFile(EncryptFile):
         It defaults to None, in which case filename is opened to provide
         a file object.
 
-        When fileobj is not None, the filename argument is only used to be
-        included in the gzip file header, which may include the original
-        filename of the uncompressed file.  It defaults to the filename of
-        fileobj, if discernible; otherwise, it defaults to the empty string,
-        and in this case the original filename is not included in the header.
+        When fileobj is not None, the filename argument is not opened: it is
+        only used as the name of the file object. It defaults to the name of
+        fileobj, if discernible; otherwise, it defaults to the empty string.
 
         The mode argument can be any of 'r', 'rb', 'a', 'ab', 'w', 'wb', 'x', or
         'xb' depending on whether the file will be read or written.  The default
@@ -79,7 +85,16 @@ class AesFile(EncryptFile):
 
         A chunk which fails authentication (wrong key, modified data or
         header) raises :class:`AuthenticationError`.
+
+        A writer must be closed (``with`` or ``close()``). One which is garbage
+        collected while still open is aborted: no end-of-stream marker is written
+        (and with ``atomic=True`` the destination is left untouched). After a
+        failed write, the writer can not be used any more and ``close()`` raises
+        ``OSError``.
         """
+        self._write_error = None
+        self._discard = False
+        self._leaving_on_error = False
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             chunk_size=chunk_size, write_buffer_size=write_buffer_size,
             cryptor='aes', aes_key=aes_key,
@@ -91,6 +106,60 @@ class AesFile(EncryptFile):
     def __repr__(self):
         s = repr(self.myfileobj)
         return '<AesFile ' + s[1:-1] + ' ' + hex(id(self)) + '>'
+
+    # A failed write leaves the chunk counter ahead of what is on disk: going on
+    # would produce a file which can not be read. The writer is marked failed.
+
+    def _check_write_error(self):
+        if self._write_error is not None:
+            raise OSError(errno.EIO, "A previous write failed: the file is incomplete "
+                "and can not be written any more") from self._write_error
+
+    def write(self, data):
+        self._check_write_error()
+        return super().write(data)
+
+    def _write_raw(self, data):
+        if self._discard:
+            # close() of a failed writer: drop what is still buffered
+            return memoryview(data).nbytes
+        self._check_write_error()
+        try:
+            return super()._write_raw(data)
+        except BaseException as exc:
+            self._write_error = exc
+            self.abort()
+            raise
+
+    def close(self):
+        """Close the file. Raise ``OSError`` if a write had failed: the file
+        is then incomplete (and not committed with ``atomic=True``)."""
+        if getattr(self, '_write_error', None) is None or self.closed:
+            return super().close()
+        self._discard = True
+        super().close()
+        if not self._leaving_on_error:
+            # In a ``with`` block left by an exception, that exception is enough
+            self._check_write_error()
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self._leaving_on_error = exc_type is not None
+        return super().__exit__(exc_type, exc_value, traceback)
+
+    def __del__(self):
+        # Dropped without close(): never seal (nor commit) what may be partial
+        if getattr(self, 'mode', None) == WRITE and getattr(self, 'fileobj', None) is not None:
+            warnings.warn(f"Unclosed AesFile writer {self.name!r}: aborted, the file is "
+                "incomplete", ResourceWarning, source=self)
+            self.abort()
+            if self._buffer.closed:
+                # The garbage collector closed the buffer first: close() would return early
+                try:
+                    self.fileobj.close()
+                finally:
+                    self.fileobj = None
+                    self._finish_atomic(commit=False)
+        super().__del__()
 
 
 class AesCryptor(Cryptor):
@@ -119,16 +188,32 @@ class AesCryptor(Cryptor):
 
     def __init__(self, aes_key=None, **kwargs):
         super().__init__(**kwargs)
+        self._failed = None
         if aes_key is None:
             raise ValueError(f"Invalid aes_key: {aes_key!r}")
         # Fail now, not at the first chunk : the file is already open (and
         # truncated in write mode) by then. The key itself is never echoed.
-        if not isinstance(aes_key, (bytes, bytearray, memoryview)) or len(aes_key) not in (16, 24, 32):
-            raise ValueError("Invalid aes_key: must be 16, 24 or 32 bytes")
+        if not isinstance(aes_key, (bytes, bytearray, memoryview)):
+            raise ValueError("Invalid aes_key: must be 16, 24 or 32 bytes")  # noqa: TRY004
         # Copy: a bytearray / memoryview given by the caller is mutable. Keeping a
         # reference would silently encrypt with an all-zero key if the caller wipes
         # its buffer after opening the file (finding v2-A-1).
         self.aes_key = bytes(aes_key)
+        # Checked after the copy: len() of a memoryview counts items, not bytes
+        if len(self.aes_key) not in (16, 24, 32):
+            raise ValueError("Invalid aes_key: must be 16, 24 or 32 bytes")
+
+    def decrypt(self, data, size=-1):
+        """Decrypt data. After a first error every later call raises: reading
+        again must not skip the chunk which was refused."""
+        if self._failed is not None:
+            raise IntegrityError("The file can not be read further after an error: "
+                f"{self._failed}")
+        try:
+            return super().decrypt(data, size)
+        except BaseException as exc:
+            self._failed = str(exc) or type(exc).__name__
+            raise
 
     KDF_PROFILES = KdfProfiles({
         # Frozen profiles: never edit one, add a new one (see UPGRADING.md).
@@ -165,6 +250,8 @@ class AesCryptor(Cryptor):
         The profile and the salt are not stored in the encrypted file: keep
         them with it. Returns ``(salt, key)``.
         """
+        if isinstance(num_keys, bool) or not isinstance(num_keys, int) or num_keys < 1:
+            raise ValueError(f"Invalid num_keys: {num_keys!r} (must be a positive integer)")
         cls._check_kdf_floors(allow_weak, N=N, r=r, p=p)
         params = cls.kdf_params(profile, key_len=key_len, N=N, r=r, p=p, normalize=normalize)
         # A key the constructor would refuse is useless: fail here, not when it is used
@@ -206,6 +293,26 @@ class AesCryptor(Cryptor):
         return self._encrypt(chunk, aad)
 
 
+class _AesTextFile(_TextFile):
+    """Text layer of a AesFile (plain or zstd)."""
+
+    def __del__(self):
+        # Dropped without close(): abort before TextIOWrapper closes (and seals)
+        try:
+            if not self.closed:
+                self.buffer.abort()
+        except (AttributeError, ValueError):
+            pass  # half built, or detached
+        super().__del__()
+
+
+def _check_text_args(mode, encoding, errors, newline):
+    """Refuse invalid text arguments *before* the file is opened and truncated."""
+    if 't' not in mode:
+        return
+    io.TextIOWrapper(io.BytesIO(), encoding, errors, newline).close()
+
+
 def open(filename, mode="rb", aes_key=None,
          encoding=None, errors=None, newline=None,
          chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True,
@@ -241,11 +348,31 @@ def open(filename, mode="rb", aes_key=None,
     see :class:`cofferfile.Cryptor`): lower it to bound the memory used before a
     chunk is authenticated.
     """
-    return _open_t(filename, mode=mode,
-         encoding=encoding, errors=errors, newline=newline,
-         chunk_size=chunk_size,
-         cryptor='aes', aes_key=aes_key,
+    if 't' in mode:
+        if 'b' in mode:
+            raise ValueError(f"Invalid mode: {mode!r}")
+        encoding = text_encoding(encoding)
+        _check_text_args(mode, encoding, errors, newline)
+    else:
+        for name, value in (('encoding', encoding), ('errors', errors), ('newline', newline)):
+            if value is not None:
+                raise ValueError(f"Argument '{name}' not supported in binary mode")
+
+    if isinstance(filename, (str, bytes, os.PathLike)):
+        fileobj = None
+    elif hasattr(filename, "read") or hasattr(filename, "write"):
+        filename, fileobj = None, filename
+    else:
+        raise TypeError("filename must be a str or bytes object, or a file")
+
+    # Not cofferfile._open_t, which builds an EncryptFile: the protections of
+    # the writer are in AesFile
+    binary = AesFile(filename, mode.replace('t', ''), fileobj=fileobj,
+         chunk_size=chunk_size, aes_key=aes_key,
          format_version=format_version, allow_legacy=allow_legacy,
          atomic=atomic, verify_append=verify_append,
          permissions=permissions, nofollow=nofollow,
          max_chunk_size=max_chunk_size)
+    if 't' in mode:
+        return _AesTextFile(binary, encoding, errors, newline)
+    return binary

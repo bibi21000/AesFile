@@ -19,6 +19,7 @@ Covered (see CHANGELOG.md of cofferfile 2.0.2):
 """
 import io
 import os
+import random
 import stat
 import struct
 import threading
@@ -508,14 +509,18 @@ def test_tar_accepts_an_integer_level(tmp_path, level):
 
 def test_a_higher_integer_level_compresses_better_than_a_lower_one(tmp_path):
     from aesfile import zstd as aeszstd
-    payload = os.urandom(2000) * 200 + bytes(range(256)) * 400
+    # Seeded, so every run compresses the same bytes. Random words in random order
+    # leave level 19 much more to gain over level 1 than plain repetitions do.
+    rng = random.Random(0)
+    words = [rng.randbytes(rng.randint(3, 9)) for _ in range(500)]
+    payload = b" ".join(rng.choices(words, k=50_000))
     sizes = {}
     for level in (1, 19):
         path = tmp_path / f"{level}.aes"
         with aeszstd.open(str(path), "wb", aes_key=KEY, level_or_option=level) as f:
             f.write(payload)
         sizes[level] = path.stat().st_size
-    assert sizes[19] <= sizes[1]
+    assert sizes[19] < sizes[1] * 0.9
 
 
 @pytest.mark.parametrize("bad", [True, False, "3", 3.0, [1], (1, 3)])

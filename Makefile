@@ -6,7 +6,7 @@ PYTHON:=python3
 endif
 VERSION := $(shell grep -m 1 '^version' pyproject.toml | tr -s ' ' | tr -d '"' | tr -d "'" | cut -d' ' -f3)
 
-.PHONY: venv tests build checkpypi guard-manual-upload testpypi pypi doc ruff bandit release release-check
+.PHONY: venv tests build checkpypi guard-manual-upload testpypi pypi doc ruff bandit release release-check pin-cofferfile
 
 venv:
 	${PYTHON} -m venv venv
@@ -16,6 +16,19 @@ venv:
 	./venv/bin/pip install -e .[zstd]
 	./venv/bin/pip install -e .[build]
 	./venv/bin/pip install -e .[doc]
+
+# Set the minimum version of cofferfile in pyproject.toml from PyPI:
+#   make pin-cofferfile                              latest release
+#   make pin-cofferfile COFFERFILE_VERSION=2.0.2     given release
+pin-cofferfile:
+	${PYTHON} scripts/pin_cofferfile.py ${COFFERFILE_VERSION}
+
+# Source archive: `make src.zip`
+COMMONSFILES = AUDITS.md CHANGELOG.md pyproject.toml README.md SECURITY.md tests UPGRADING.md
+
+src.zip:
+	rm -f $@
+	zip -r $@ aesfile ${COMMONSFILES} -x '*__pycache__*'
 
 build:
 	rm -rf dist
@@ -71,7 +84,7 @@ tests:
 #   make release-check RELEASE_CHECKS="ruff bandit"
 RELEASE_CHECKS ?= ruff bandit tests build checkpypi
 
-release-check:
+release-check: pin-cofferfile
 	@echo "== Release v${VERSION}"
 	@test -n "${VERSION}" || { echo "ERROR: no version found in pyproject.toml"; exit 1; }
 	@test "$$(git rev-parse --abbrev-ref HEAD)" = "main" \

@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **A writer garbage collected without `close()` is aborted** (with a `ResourceWarning`): no end-of-stream marker, and with `atomic=True` the destination is left untouched. It used to be sealed, partial data included (audit A-M-1).
+- `aesfile.open()` returns an `AesFile` (a subclass of `EncryptFile`) in binary mode.
+- After a failed write the writer refuses further writes and `close()` raises `OSError` (audit A-M-3).
+- After an error a reader raises on every later read (audit A-L-1).
+- `derive()` refuses `num_keys` lower than 1.
+
+### Fixed
+
+- An invalid zstd, tar or text argument no longer destroys the existing file (audit A-H-1).
+- The key length is checked in bytes, before any file is opened (audit A-L-2).
+- README: the `TarBz2AesFile` example works with `'wb'` and `'rb'`, and the key example is AES-256 (audit A-L-3, A-I-5).
+- Docstrings no longer describe a gzip header.
+- A test of the zstd level no longer depends on random data.
+
+### Documentation
+
+- `SECURITY.md`: files written by 1.0.x, `tarfile` bypasses of 2026, writers, concurrency, decompressed size, symbolic links.
+
 
 ## [2.0.0] - 2026/12/17
 

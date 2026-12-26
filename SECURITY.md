@@ -46,7 +46,24 @@ It does **not** protect:
   yourself when it matters (see *Documented limits* in [FORMAT.md](https://github.com/bibi21000/CofferFile/blob/main/FORMAT.md));
 * anything against someone who holds the key.
 
+* **files written by 1.0.x** read with `allow_legacy=True` (the default): their chunk
+  header is not authenticated, so whoever holds the file can, without the key, turn their
+  chunks into legacy ones and then drop, reorder or cut them without any error. Legacy
+  chunks of an old file written with the same key can also be added to a 2.x file. Pass
+  `allow_legacy=False`, and rewrite 1.0.x files with 2.x.
+
 Things to do on your side:
+
+* **Close your writers** (`with` or `close()`). A writer of this package which is garbage
+  collected while open is aborted. A wrapper of your own around `AesFile` (for example
+  `io.TextIOWrapper` or `bz2.BZ2File`) closes it normally, and so seals what was written.
+* **One writer at a time.** There is no lock: two writers appending to one file make it
+  unreadable.
+* **Compressed data.** `aesfile.zstd` sets no limit on the decompressed size: bound what
+  you read from a file you do not trust.
+* **`atomic=True` on a symbolic link** replaces the link by a regular file which takes the
+  mode of the target.
+* `close()` also closes a `fileobj` you passed.
 
 * **Streaming.** Data is returned as it is decrypted, and the end-of-stream marker is
   only checked at the end. Do not act on what you read (extract, parse, execute,
@@ -57,9 +74,11 @@ Things to do on your side:
   `max_chunk_size=1024 * 1024`) when you open files you do not trust and know the
   `chunk_size` they were written with.
 * **tar archives.** `extract()` and `extractall()` use the `data` filter of
-  `tarfile`, which was bypassable (CVE-2025-4517 and related CVEs) before Python
-  3.9.23, 3.10.18, 3.11.13, 3.12.11 and 3.13.4. Run a patched Python when you
-  extract an archive you do not fully trust. Where the interpreter has no extraction
+  `tarfile`. Bypasses of this filter keep being found: several were fixed in 2026
+  (for example CVE-2026-82049, fixed in 3.12.15). Use the **latest patch release** of a
+  Python branch which is still maintained when you extract an archive you do not fully
+  trust; `UnpatchedTarfileWarning` only knows the 2025 ones, so its silence proves
+  nothing. Python 3.9 and 3.10 are past their end of life. Where the interpreter has no extraction
   filter at all, `UnsafeExtractionError` is raised.
 * **Permissions.** New files are created with mode 0600; `atomic=True` writes a
   temporary file in the destination directory and renames it when the file is closed.

@@ -25,7 +25,7 @@ look at PyCoffer : https://github.com/bibi21000/PyCoffer.
 ```
     from Crypto.Random import get_random_bytes
 
-    key = get_random_bytes(16)
+    key = get_random_bytes(32)
 ```
 and store it in a safe place (disk, database, ...).
 
@@ -95,7 +95,8 @@ class TarBz2AesFile(tarfile.TarFile):
             self.bz2_file = bz2.BZ2File(self.fernet_file, mode=mode,
                 compresslevel=compresslevel, **kwargs)
             try:
-                super().__init__(fileobj=self.bz2_file, mode=mode, **kwargs)
+                # TarFile knows 'r', 'w', 'x' and 'a', not 'rb' or 'wb'
+                super().__init__(fileobj=self.bz2_file, mode=mode.replace('b', ''), **kwargs)
 
             except Exception:
                 self.bz2_file.close()
@@ -178,8 +179,11 @@ Or to compress and crypt
   ([UPGRADING.md](https://github.com/bibi21000/AesFile/blob/main/UPGRADING.md)).
 * Opening a file you do not trust: lower `max_chunk_size`, and do not act on the data before the end
   of the file was read without error.
-* Extracting an untrusted tar archive needs a patched Python (3.9.23, 3.10.18, 3.11.13, 3.12.11,
-  3.13.4 or later): the `tarfile` filters could be bypassed before (CVE-2025-4517 and related).
+* Extracting an untrusted tar archive needs the latest patch release of a maintained Python
+  branch: bypasses of the `tarfile` filters were still being fixed in 2026.
+* Files written by 1.0.x can be altered without the key with the default settings: read them
+  with `allow_legacy=False` and rewrite them.
+* Close your writers (`with` or `close()`): one left open is aborted, not sealed.
 
 Look at documentation : https://bibi21000.github.io/AesFile/
 

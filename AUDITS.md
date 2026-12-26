@@ -12,11 +12,123 @@ Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v5.0** (below, first) | 2026-12-17 | Claude (Anthropic) | Claude Sonnet 5.5 |
+| **v6.0** (below, first) | 2026-12-26 | Claude (Anthropic) | Claude Sonnet 5.6 |
+| v5.0 | 2026-12-17 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v4.0 | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
 | v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
 | v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
+
+---
+
+## Report v6.0 — 2026-12-26
+
+| Field | Value |
+|---|---|
+| **Report version** | 6.0 — security and robustness audit, then remediation |
+| **Date** | 2026-12-26 |
+| **Auditor** | Claude — AI assistant by Anthropic |
+| **Agent / model version** | Claude Sonnet 5.6 (`claude-sonnet-5-6`) |
+| **Reviewed baseline** | `srcaes.zip`: `pyproject.toml` at 2.0.1, no git metadata |
+| **Scope** | `aesfile`, the engine `cofferfile` 2.0.2 as reached through it, README, SECURITY.md, tests |
+| **Limitations** | AI-assisted review, not a formal cryptographic review. Linux only. CI and publishing files and `Makefile` were not in the archive. No long fuzzing campaign, no thread-safety or side-channel analysis |
+
+### 1. Executive summary
+
+No way was found to read or forge data of the current format without the key. **One high
+finding** (an invalid argument destroyed an existing file), four medium, three low and
+seven informational. The defects of `aesfile` are **fixed by the changes which accompany
+this report**. A-M-2 remains open (changing the default would break old files), and the
+engine part of A-M-4 remains open.
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| A-H-1 | High | An invalid zstd, tar or text argument replaced an existing file by an empty one | **Fixed** |
+| A-M-1 | Medium | A writer dropped without `close()` was sealed, and committed with `atomic=True` | **Fixed** in `aesfile` |
+| A-M-2 | Medium | Files written by 1.0.x can be altered without the key | **Open**, documented |
+| A-M-3 | Medium | After a failed write, `close()` succeeded on an unreadable file | **Fixed** in `aesfile` |
+| A-M-4 | Medium | `tarfile` safety advice and warning out of date | Documents **fixed**, engine warning **open** |
+| A-L-1 | Low | A reader went on after an authentication error, skipping a legacy chunk | **Fixed** |
+| A-L-2 | Low | Key length counted in items, not bytes: the file was truncated | **Fixed** |
+| A-L-3 | Low | The README `TarBz2AesFile` example destroyed the file with `mode='wb'` | **Fixed** |
+| A-I-1 | Info | Two concurrent appenders produce an unreadable file | Documented |
+| A-I-2 | Info | `close()` closes the caller's `fileobj` | Documented |
+| A-I-3 | Info | No limit on the zstd decompressed size (8 KB can give 256 MiB) | Documented |
+| A-I-4 | Info | `atomic=True` on a symbolic link replaces it and takes the target's mode | Documented |
+| A-I-5 | Info | README used a 16-byte key; `derive(num_keys=0)` returned an empty list | **Fixed** |
+| A-I-6 | Info | Docstrings described a gzip header | **Fixed** |
+| A-I-7 | Info | A zstd level test depended on random data and failed intermittently | **Fixed** |
+
+### 2. Findings
+
+* **A-H-1.** `zstd` and `tar` opened (truncated) the file before checking their arguments,
+  and their error path called `close()`, which sealed an empty stream, also over the
+  destination with `atomic=True`. `open(..., "wt", encoding="no-such-codec")` did the same
+  through the text layer, `aesfile.open` included. Reproduced with a string level, an
+  out-of-range level, a bad option key or `zstd_dict`, and unknown keywords.
+* **A-M-1.** The finalizer of an open writer called `close()`. Reproduced on CPython.
+* **A-M-2.** 1.0.0 wrote chunk format 1 with cipher suite 0, whose header is not
+  authenticated. On a file written by the real 1.0.0, setting the format word to 0 allowed
+  chunks to be dropped, reordered and cut with default settings. A legacy chunk of an old
+  file under the same key can also be added around a 2.x stream. `allow_legacy=False`
+  blocks this (see also A4-7).
+* **A-M-3.** The chunk counter advances before the bytes are written. After one `OSError`
+  (disk full) a caller which went on got a successful `close()` and an unreadable file,
+  committed over the good one with `atomic=True`.
+* **A-M-4.** CPython fixed further `data` filter bypasses in 2026
+  ([3.12 changelog](https://docs.python.org/pa/3.12/whatsnew/changelog.html): 3.12.14, and
+  CVE-2026-82049 in 3.12.15). The engine treats 3.12.11 as safe and gives no warning. Only
+  the 3.12 changelog was checked, and the bypasses were not reproduced.
+* **A-L-1.** On a format 0 file, reading again after `AuthenticationError` returned the
+  following chunks and a normal end of file.
+* **A-L-2.** `memoryview(bytes(64)).cast("I")` has 16 items and passed the check.
+* **A-L-3.** `'wb'` was passed to `tarfile.TarFile`, which refuses it after the truncation.
+
+### 3. Remediation
+
+| File | Change | Findings |
+|---|---|---|
+| `aesfile/__init__.py` | `open()` builds an `AesFile`; finalizer aborts; failed writes are sticky; text arguments checked before opening | A-H-1, A-M-1, A-M-3 |
+| `aesfile/__init__.py` | reader errors are sticky; key length checked in bytes; `num_keys` checked | A-L-1, A-L-2, A-I-5 |
+| `aesfile/zstd.py`, `aesfile/tar.py` | arguments tried on a scratch buffer before opening; a half built object is aborted | A-H-1 |
+| `aesfile/zstd.py` | finalizer and text layer abort | A-M-1 |
+| `README.md`, `SECURITY.md`, `CHANGELOG.md` | advice, limits, example | A-M-2, A-M-4, A-L-3, A-I-1 to A-I-6 |
+| `tests/test_cofferfile_2_0_2.py` | seeded payload | A-I-7 |
+| `tests/test_audit_limits_2026_12.py` | new boundary and regression tests | all fixed findings |
+
+Behaviour changes, listed in the CHANGELOG: a writer left open is now aborted (with a
+`ResourceWarning`) instead of sealed; `aesfile.open()` returns an `AesFile` in binary mode.
+
+Limits of the fixes:
+
+* They live in `aesfile`. Code which uses `cofferfile` directly with `cryptor="aes"` does
+  not get the writer protections; the engine and the sibling projects should be checked.
+* A wrapper written by the caller around `AesFile` (`io.TextIOWrapper`, `BZ2File`) still
+  closes, hence seals, when it is garbage collected.
+* A valid call which opens in `'w'` mode truncates the file, as `open()` does; only
+  `atomic=True` keeps the previous version until a successful close.
+
+### 4. Verification record
+
+| Check | Result |
+|---|---|
+| Full suite, Python 3.9.25, 3.12.3, 3.14.11 | 497 passed on each |
+| Python 3.9, `pycryptodome` 3.17, `cofferfile` 2.0.2 | 497 passed |
+| Random order, 4 processes (3.12) | 497 passed |
+| New test file run against the **original** code | 34 failed, 27 passed |
+| `ruff check aesfile`, `bandit -r aesfile` | clean |
+| Current format | every truncation offset and single-bit flip of a small file is refused |
+
+### 5. Earlier reports and remaining actions
+
+* A5-2: PyPI now lists `aesfile` 2.0.0; 2.0.1 is not published, so these fixes are not
+  delivered by `pip install aesfile` yet.
+* A4-1, A4-2, A4-3: not re-checked (files not in the archive). Other earlier engine
+  findings were not re-checked either.
+* A4-5 (`ValueError` mapped to authentication failure) and A4-6 (streams not bound to a
+  file identity) still apply.
+* To do: update the `tarfile` version table of the engine after checking each branch;
+  consider `allow_legacy=False` by default in the next major release (A-M-2).
 
 ---
 
