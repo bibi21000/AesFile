@@ -24,7 +24,7 @@ pin-cofferfile:
 	${PYTHON} scripts/pin_cofferfile.py ${COFFERFILE_VERSION}
 
 # Source archive: `make src.zip`
-COMMONSFILES = AUDITS.md CHANGELOG.md pyproject.toml README.md SECURITY.md tests UPGRADING.md
+COMMONSFILES = AUDITS.md CHANGELOG.md pyproject.toml README.md SECURITY.md tests UPGRADING.md LICENSE
 
 src.zip:
 	rm -f $@

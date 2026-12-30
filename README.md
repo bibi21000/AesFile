@@ -175,6 +175,10 @@ Or to compress and crypt
 ## Security
 
 * Read [SECURITY.md](https://github.com/bibi21000/AesFile/blob/main/SECURITY.md): how to report a vulnerability, what is protected and what is not.
+* **Upgrading to 2.1.0**: files and keys are unchanged; some behaviours change
+  ([UPGRADING.md](https://github.com/bibi21000/AesFile/blob/main/UPGRADING.md)).
+* **Append mode**: without the key, whole appended sessions can still be removed, reordered
+  or replayed. Read *What is protected* in SECURITY.md before using it for a log.
 * **Upgrading from 1.x**: 2.0 is a major release, the files it writes can not be read by 1.0.x
   ([UPGRADING.md](https://github.com/bibi21000/AesFile/blob/main/UPGRADING.md)).
 * Opening a file you do not trust: lower `max_chunk_size`, and do not act on the data before the end

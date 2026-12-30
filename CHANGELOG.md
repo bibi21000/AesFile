@@ -7,16 +7,38 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+
+## [2.1.0] - 2026/12/30
+
+No change of the file format, of the cipher suite or of the key derivation profiles. Includes the
+work of 2.0.1, which was never published on PyPI: coming from 2.0.0, everything below is new.
+
+### Security
+
+- Requires `cofferfile>=2.1.0,<3`: `allow_legacy="false"` no longer leaves legacy reading enabled,
+  a failed close no longer commits an atomic write, the `tarfile` warning knows the 2026
+  bypasses, a source with no data yet is not taken for the end of the file.
+
 ### Changed
 
+- `allow_legacy` and `allow_weak` must be `True` or `False`: `TypeError` otherwise.
+- `UnpatchedTarfileWarning` appears before Python 3.10.22, 3.11.17, 3.12.15, 3.13.16 and 3.14.9,
+  and on every 3.9.
+- With `atomic=True` on a symbolic link, the new file is `0600` (or `permissions=`), it no longer
+  takes the mode of the target.
 - **A writer garbage collected without `close()` is aborted** (with a `ResourceWarning`): no end-of-stream marker, and with `atomic=True` the destination is left untouched. It used to be sealed, partial data included (audit A-M-1).
 - `aesfile.open()` returns an `AesFile` (a subclass of `EncryptFile`) in binary mode.
 - After a failed write the writer refuses further writes and `close()` raises `OSError` (audit A-M-3).
 - After an error a reader raises on every later read (audit A-L-1).
 - `derive()` refuses `num_keys` lower than 1.
+- After an explicit `abort()`, a writer whose write had failed is silent: `write()`, `flush()` and `close()` no longer raise, and the file is never sealed.
+- The handling of failed and forgotten writers is now that of `cofferfile` 2.1.0, the duplicate in `AesFile` is removed.
 
 ### Fixed
 
+- `flush()` after a failed write raises instead of returning normally (audit B-L-2).
+- Text and zstd writers report the original error (`ENOSPC`...) instead of `EIO` (audit B-L-3).
+- With warnings turned into errors, a forgotten atomic writer no longer leaves its temporary file (audit B-L-7).
 - An invalid zstd, tar or text argument no longer destroys the existing file (audit A-H-1).
 - The key length is checked in bytes, before any file is opened (audit A-L-2).
 - README: the `TarBz2AesFile` example works with `'wb'` and `'rb'`, and the key example is AES-256 (audit A-L-3, A-I-5).
@@ -26,6 +48,18 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### Documentation
 
 - `SECURITY.md`: files written by 1.0.x, `tarfile` bypasses of 2026, writers, concurrency, decompressed size, symbolic links.
+- `SECURITY.md`: limits of the append mode, known issues of 2.1.0, supported versions.
+- `UPGRADING.md`: 2.0.x to 2.1.0 section.
+- Audit reports v6.0 and v7.0 in `AUDITS.md`.
+
+### Tests
+
+- `tests/test_audit_perverse_2_1_0.py`: exhaustive tampering, fault injection, hostile sources and
+  archives, known-answer checks of the KDF profiles. Open findings are `xfail(strict=True)`.
+
+### Known issues
+
+- See *Known issues* in `SECURITY.md` (audit v7.0, B-L-1, B-L-4, B-L-5, B-L-6).
 
 
 ## [2.0.0] - 2026/12/17

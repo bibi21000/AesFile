@@ -12,12 +12,163 @@ Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v6.0** (below, first) | 2026-12-26 | Claude (Anthropic) | Claude Sonnet 5.6 |
+| **v7.0** (below, first) | 2026-12-30 | Claude (Anthropic) | Claude Sonnet 5.6 |
+| v6.0 | 2026-12-26 | Claude (Anthropic) | Claude Sonnet 5.6 |
 | v5.0 | 2026-12-17 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v4.0 | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
 | v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
 | v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
+
+---
+
+## Report v7.0 — 2026-12-30
+
+| Field | Value |
+|---|---|
+| **Report version** | 7.0 — security and robustness audit before release 2.1.0 |
+| **Date** | 2026-12-30 |
+| **Auditor** | Claude — AI assistant by Anthropic |
+| **Agent / model version** | Claude Sonnet 5.6 (`claude-sonnet-5-6`) |
+| **Reviewed baseline** | `src.zip`: `pyproject.toml` at 2.0.1, no git metadata |
+| **Engine** | `cofferfile` 2.1.0 (read and tested); 2.0.2 tested for comparison |
+| **Scope** | `aesfile`, the engine as reached through it, tests, packaging, README, SECURITY, UPGRADING, CHANGELOG |
+| **Changes made** | Tests, documentation, version number, `cofferfile` floor; then, at the maintainer's request, the remediation of section 4 in `aesfile/__init__.py` |
+| **Limitations** | AI-assisted review, not a formal cryptographic review. Linux only. CI, publishing files and `Makefile` were not in the archive. No coverage-guided fuzzing, no side-channel analysis; thread safety only exercised on one writer |
+
+### 1. Executive summary
+
+No way was found to read or forge a chunk of the current format without the key: every
+single-bit flip, truncation offset, chunk reordering and header rewrite tried on a
+single stream was refused. No critical or high finding in the baseline code.
+
+One medium finding is a **documentation** defect about append mode. Seven low findings are
+robustness defects. Three (B-L-2, B-L-3, B-L-7) are **fixed** by the remediation of
+section 4; four remain open, each pinned by an `xfail(strict=True)` test.
+
+**Publish soon:** PyPI still serves `aesfile` 2.0.0, which has A-H-1 (an invalid argument
+empties an existing file). 2.0.1 was never published.
+
+| ID | Severity | Finding | Status |
+|---|---|---|---|
+| B-M-1 | Medium | Whole appended sessions can be dropped, reordered or replayed without the key; `SECURITY.md` implied otherwise | Format limit, **documented** by this release |
+| B-L-1 | Low | A reader keeps a reference to the caller's mutable key | **Open** |
+| B-L-2 | Low | `flush()` returns normally after a failed write | **Fixed** |
+| B-L-3 | Low | Text and zstd writers report `EIO` instead of the original error (`ENOSPC`...) | **Fixed** |
+| B-L-4 | Low | A huge `write_buffer_size` empties an existing file, then fails | **Open** |
+| B-L-5 | Low | `tar` mode `'a'` never works, and leaves an empty file when there was none | **Open** |
+| B-L-6 | Low | An exception in the `with` block of a `tar.TarFile` leaves the file open | **Open** |
+| B-L-7 | Low | With `-W error`, the finalizer raises before aborting; the temporary file stays | **Fixed** |
+| B-I-1 | Info | `repr()` of a closed file is garbled (`<AesFile on 0x...>`) | **Open** |
+| B-I-2 | Info | Forking with an open writer, both processes writing, gives an unreadable file (detected) | Documented |
+| B-I-3 | Info | The `test` extra does not install `pyzstd`, which the tests import | **Open** |
+| B-I-4 | Info | `[project]` holds a `packages` key which PEP 621 does not define (the build passes) | **Open** |
+| B-I-5 | Info | No known-answer test of the KDF profiles; `UPGRADING.md` named a missing `tests/test_kdf.py` | **Fixed** |
+
+### 2. Findings
+
+Described as found in the baseline code.
+
+* **B-M-1.** Each `'a'` session is a stream which is valid on its own. From a file written
+  in three sessions, the first or last one can be removed, the last one moved to the front
+  and the middle one duplicated; all read without error with `allow_legacy=False`. This
+  matters for logs, ledgers and revocation lists. The engine states the limit in
+  [FORMAT.md](https://github.com/bibi21000/CofferFile/blob/main/FORMAT.md) and its
+  `SECURITY.md`; the one of `aesfile` promised that order and end of stream were protected.
+  Where it matters, number the records inside the data and keep the expected count or a
+  digest elsewhere, or rewrite the whole file with `'w'` and `atomic=True`.
+* **B-L-1.** `DecryptReader` keeps the `aes_key` object of the caller and builds a new
+  cryptor from it on a backward seek, `verify()` or a seek from the end. Wiping a
+  `bytearray` key after `open()` then raises `AuthenticationError` on a good file (a
+  released `memoryview` raises `ValueError`). Availability only: nothing is decrypted or
+  encrypted under a wrong key without an error. The v2-A-1 fix covers writers only.
+  *Fix:* pass `bytes(aes_key)` to the engine when the argument is bytes-like.
+* **B-L-2.** `AesFile._write_raw` calls `abort()` on a failed write. For the 2.1.0 engine,
+  `abort()` means the caller gave up, so its `flush()` stays silent. `close()` still raises
+  and nothing is sealed, but code which treats a successful `flush()` as written is misled.
+* **B-L-3.** The wrapper closes the inner `AesFile`, whose `close()` raises its own
+  `OSError(EIO)`. The original error is only in `__context__`, so `except` blocks testing
+  `errno` miss it.
+* **B-L-4.** The engine opens the file before `io.BufferedWriter` allocates the buffer.
+  `2**62` gives `MemoryError`, `sys.maxsize + 1` gives `OverflowError`, after truncation.
+  `atomic=True` is not affected. Needs a caller-controlled argument; it is a remnant of
+  the A-H-1 family. *Fix:* bound `write_buffer_size` before opening (engine).
+* **B-L-5.** `tarfile` must read an archive to append to it, and the zstd layer is write
+  only in `'a'` mode. An existing archive is left intact; a missing one is created with
+  0 byte. The docstring announces `'a'`. *Fix:* raise `ValueError` before opening.
+* **B-L-6.** `tarfile.TarFile.__exit__` does not call `close()` on error, and does not
+  close a `fileobj` it was given. The descriptor and the `.coffer-*.tmp` file live as long
+  as the object. The destination is not modified. *Fix:* `TarFile.__exit__` calls
+  `abort()` then `aes_file.close()` when an exception is leaving.
+* **B-L-7.** `AesFile.__del__` warns *before* `abort()`. Turned into an error, the warning
+  skips the rest. Nothing is sealed or committed, but the atomic temporary file remains.
+
+### 3. What was attacked and held
+
+| Attack or fault | Result |
+|---|---|
+| Every single-bit flip of a four-chunk stream, with and without `allow_legacy` | refused |
+| Every truncation offset | refused |
+| Every sequence of 0 to 5 chunks drawn from the 4 of a stream (removal, duplication, order) | refused, except the original and two whole copies (B-M-1) |
+| Chunk taken from another stream of the same key, at every position | refused |
+| Rewritten format and suite words; forged payloads of 0 to 65 bytes | refused |
+| `ENOSPC` at every output byte; `KeyboardInterrupt`, `SystemExit`, `MemoryError` | no readable partial file |
+| Failing `fsync` or rename with `atomic=True` | old file kept |
+| One-byte writes and reads, non-blocking source | no loss, no false end of file |
+| 40 seeded sequences of `read`, `read1`, `readline`, `peek`, `seek` | same as `io.BytesIO` |
+| Hostile tar: traversal, links, device and FIFO members | refused by the `data` filter (patched interpreters) |
+
+### 4. Remediation applied
+
+With `cofferfile>=2.1.0` the engine already refuses writes after a failure, skips the
+end-of-stream marker, keeps the first error of a `with` block and aborts a forgotten writer
+before warning. Removed from `AesFile`: the overrides of `write`, `_write_raw`, `close`,
+`__exit__`, `__del__`, the method `_check_write_error`, the three attributes they used and
+the two imports left unused. The three `xfail` markers are removed.
+
+Behaviour changes:
+
+* after an explicit `abort()`, a writer whose write had failed is silent: `write()`,
+  `flush()` and `close()` no longer raise, the data is dropped and the file is never sealed
+  (the documented contract of the engine);
+* the `ResourceWarning` of a forgotten writer now reads `Unclosed writer ...`.
+
+**The `cofferfile>=2.1.0` floor is now required for safety**: these guards live in the
+engine only. Do not lower it.
+
+### 5. Verification record
+
+| Check | Result |
+|---|---|
+| Baseline suite, baseline code | 497 passed |
+| Full suite before the remediation, Python 3.9.25, 3.10.22, 3.11.18, 3.12.3, 3.13.18, 3.14.10 | 676 passed, 1 skipped, 10 xfailed on each |
+| Full suite after the remediation, same versions | 681 passed, 1 skipped, 6 xfailed on each |
+| After the remediation: write error swallowed by the caller (plain, text, zstd, tar); exit with open writers | `close()` raises, nothing readable as complete; atomic destinations kept, no temporary file |
+| Python 3.9 run | with `pycryptodome` 3.17, the lowest supported |
+| Full suite before the remediation with `cofferfile` 2.0.2 | baseline 497 passed; 12 new tests fail (`allow_legacy` type, `allow_weak` type, non-blocking source), hence the new floor |
+| Mutations: header not authenticated, KDF profile edited, key not copied, failed write not aborted (before the remediation) | each detected by the new tests |
+| `ruff check aesfile`, `bandit -r aesfile` | clean (`ruff` on `tests/` reports style issues) |
+| `pip-audit` | no advisory for the runtime dependencies (only the local `pip` was flagged) |
+| `python -m build`, `twine check` (baseline) | passed |
+
+`cofferfile` 2.1.0 gives the fixed `tarfile` versions 3.10.22, 3.11.17, 3.12.15, 3.13.16 and
+3.14.9. CVE-2026-82049 and its fix in 3.12.15 were checked against the CPython changelog; the
+bypasses were not reproduced. 3.12.16 has a further fix in `tar_filter`, not the filter used
+by default: take the latest patch release.
+
+### 6. Earlier findings
+
+| Finding | State at this audit |
+|---|---|
+| A-H-1, A-M-1, A-M-3, A-L-1, A-L-2 | Fixed, their tests pass (B-L-1 and B-L-4 are remaining edges) |
+| A-M-2 (1.0.x files alterable without the key) | **Still open**: `allow_legacy=True` is the default |
+| A-M-4 (`tarfile` advice and warning) | **Closed** by requiring `cofferfile>=2.1.0` |
+| A-I-3 (zstd bomb) | Still applies: 8 388 bytes gave 256 MiB |
+| A-I-4 (`atomic` on a symbolic link) | Changed in the engine: the new file is `0600`, the target mode is no longer copied |
+| A4-4 (no `pycryptodome` floor) | Closed |
+| A4-5, A4-6 | Still apply |
+| A4-1, A4-2, A4-3 | Not re-checked (files not in the archive) |
+| A5-2 (PyPI behind the repository) | **Still open** until 2.1.0 is published |
 
 ---
 

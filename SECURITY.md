@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 2.0.x   | yes: security fixes are released as 2.0.y |
-| < 2.0   | **no**: upgrade. The files written by 1.0.x stay readable (see [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md)) |
+| 2.1.x   | yes: security fixes are released as 2.1.y |
+| < 2.1   | **no**: upgrade. The files written by 1.0.x and 2.0.x stay readable (see [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md)) |
 
 ## Reporting a vulnerability
 
@@ -44,6 +44,11 @@ It does **not** protect:
 * the identity of a file: a whole stream from another file encrypted with the same
   key can be inserted, replayed or swapped. Bind a name or a record id to the data
   yourself when it matters (see *Documented limits* in [FORMAT.md](https://github.com/bibi21000/CofferFile/blob/main/FORMAT.md));
+* **the list of appended sessions** (`'a'` mode): each session is a sealed stream of its
+  own. Without the key, whole sessions can be removed (the first, the last...), reordered
+  or replayed, and the file still reads without error, even with `allow_legacy=False`. For
+  a log or a ledger, number your records inside the data and keep the expected count
+  elsewhere, or rewrite the whole file (`'w'`, `atomic=True`);
 * anything against someone who holds the key.
 
 * **files written by 1.0.x** read with `allow_legacy=True` (the default): their chunk
@@ -61,8 +66,8 @@ Things to do on your side:
   unreadable.
 * **Compressed data.** `aesfile.zstd` sets no limit on the decompressed size: bound what
   you read from a file you do not trust.
-* **`atomic=True` on a symbolic link** replaces the link by a regular file which takes the
-  mode of the target.
+* **`atomic=True` on a symbolic link** replaces the link by a regular file with mode
+  `0600` (or `permissions=`); the target is not modified.
 * `close()` also closes a `fileobj` you passed.
 
 * **Streaming.** Data is returned as it is decrypted, and the end-of-stream marker is
@@ -74,14 +79,27 @@ Things to do on your side:
   `max_chunk_size=1024 * 1024`) when you open files you do not trust and know the
   `chunk_size` they were written with.
 * **tar archives.** `extract()` and `extractall()` use the `data` filter of
-  `tarfile`. Bypasses of this filter keep being found: several were fixed in 2026
-  (for example CVE-2026-82049, fixed in 3.12.15). Use the **latest patch release** of a
-  Python branch which is still maintained when you extract an archive you do not fully
-  trust; `UnpatchedTarfileWarning` only knows the 2025 ones, so its silence proves
-  nothing. Python 3.9 and 3.10 are past their end of life. Where the interpreter has no extraction
-  filter at all, `UnsafeExtractionError` is raised.
+  `tarfile`. Bypasses of this filter keep being found: to extract an archive you do not
+  fully trust, run Python 3.10.22, 3.11.17, 3.12.15, 3.13.16, 3.14.9 **or later** (always
+  the latest patch release). Older releases, and every 3.9, emit
+  `UnpatchedTarfileWarning`; its silence does not cover advisories published after this
+  release. Where the interpreter has no extraction filter, `UnsafeExtractionError` is
+  raised.
 * **Permissions.** New files are created with mode 0600; `atomic=True` writes a
   temporary file in the destination directory and renames it when the file is closed.
+
+## Known issues
+
+Open in 2.1.0 (audit v7.0 in [AUDITS.md](AUDITS.md)). None lets data be read or forged.
+
+* A **reader** keeps a reference to your key object: do not wipe a `bytearray` key before
+  the reader is closed (B-L-1).
+* Do not take `write_buffer_size` from untrusted input: a huge value empties the file
+  opened in `'w'` mode without `atomic=True` (B-L-4).
+* `aesfile.tar` does not support the `'a'` mode (B-L-5), and an exception in its `with`
+  block leaves the file open until the object is dropped (B-L-6).
+* Do not write from both sides of a `fork()` with one open writer: the file becomes
+  unreadable.
 
 The reports in [AUDITS.md](AUDITS.md) were produced with AI models: they record what
 was checked and what was found, they are **not** the certification of an independent

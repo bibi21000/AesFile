@@ -10,10 +10,8 @@ __email__ = 'bibi21000@gmail.com'
 
 __all__ = ["AesCryptor", "AesFile", "AuthenticationError", "open"]
 
-import errno
 import io
 import os
-import warnings
 
 from cofferfile import (  # noqa F401
     APPEND,
@@ -90,11 +88,8 @@ class AesFile(EncryptFile):
         collected while still open is aborted: no end-of-stream marker is written
         (and with ``atomic=True`` the destination is left untouched). After a
         failed write, the writer can not be used any more and ``close()`` raises
-        ``OSError``.
+        ``OSError``, unless :meth:`abort` was called.
         """
-        self._write_error = None
-        self._discard = False
-        self._leaving_on_error = False
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             chunk_size=chunk_size, write_buffer_size=write_buffer_size,
             cryptor='aes', aes_key=aes_key,
@@ -106,60 +101,6 @@ class AesFile(EncryptFile):
     def __repr__(self):
         s = repr(self.myfileobj)
         return '<AesFile ' + s[1:-1] + ' ' + hex(id(self)) + '>'
-
-    # A failed write leaves the chunk counter ahead of what is on disk: going on
-    # would produce a file which can not be read. The writer is marked failed.
-
-    def _check_write_error(self):
-        if self._write_error is not None:
-            raise OSError(errno.EIO, "A previous write failed: the file is incomplete "
-                "and can not be written any more") from self._write_error
-
-    def write(self, data):
-        self._check_write_error()
-        return super().write(data)
-
-    def _write_raw(self, data):
-        if self._discard:
-            # close() of a failed writer: drop what is still buffered
-            return memoryview(data).nbytes
-        self._check_write_error()
-        try:
-            return super()._write_raw(data)
-        except BaseException as exc:
-            self._write_error = exc
-            self.abort()
-            raise
-
-    def close(self):
-        """Close the file. Raise ``OSError`` if a write had failed: the file
-        is then incomplete (and not committed with ``atomic=True``)."""
-        if getattr(self, '_write_error', None) is None or self.closed:
-            return super().close()
-        self._discard = True
-        super().close()
-        if not self._leaving_on_error:
-            # In a ``with`` block left by an exception, that exception is enough
-            self._check_write_error()
-
-    def __exit__(self, exc_type, exc_value, traceback):
-        self._leaving_on_error = exc_type is not None
-        return super().__exit__(exc_type, exc_value, traceback)
-
-    def __del__(self):
-        # Dropped without close(): never seal (nor commit) what may be partial
-        if getattr(self, 'mode', None) == WRITE and getattr(self, 'fileobj', None) is not None:
-            warnings.warn(f"Unclosed AesFile writer {self.name!r}: aborted, the file is "
-                "incomplete", ResourceWarning, source=self)
-            self.abort()
-            if self._buffer.closed:
-                # The garbage collector closed the buffer first: close() would return early
-                try:
-                    self.fileobj.close()
-                finally:
-                    self.fileobj = None
-                    self._finish_atomic(commit=False)
-        super().__del__()
 
 
 class AesCryptor(Cryptor):

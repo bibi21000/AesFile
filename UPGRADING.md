@@ -5,7 +5,7 @@ family: the chunk format, the cipher-suite versioning and the KDF-profile rules
 are defined and documented in the engine's
 [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
 This file only lists what is specific to the AES-OCB wrapper. The security
-audit of 2026-12 lives in [AUDITS.md](AUDITS.md).
+audits of 2026-12 live in [AUDITS.md](AUDITS.md).
 
 Three independent things are versioned:
 
@@ -16,6 +16,27 @@ Three independent things are versioned:
 | key derivation profile | **nowhere** - your application keeps it | strongest profile (3) | all profiles, `derive(profile=n)` |
 
 ## What changed
+
+### In 2.1.0 (coming from 2.0.x)
+
+Nothing to migrate: files and keys are unchanged, and 2.0.0 reads what 2.1.0 writes.
+This package now requires `cofferfile>=2.1.0,<3`. What may show:
+
+* **Close your writers** (`with` or `close()`). A forgotten writer is aborted with a
+  `ResourceWarning` instead of being sealed; with `atomic=True` nothing is written.
+  Find them with `python -X dev`.
+* After a failed write, later writes and `close()` raise `OSError`; after a failed read,
+  every later read raises. After an explicit `abort()`, a failed writer is silent.
+* `allow_legacy` and `allow_weak` accept only `True` or `False`. Convert configuration
+  strings yourself (`value.lower() == "true"`, not `bool(value)`).
+* `aesfile.open()` returns an `AesFile` (subclass of `EncryptFile`) in binary mode.
+* `derive()` refuses `num_keys` lower than 1.
+* `UnpatchedTarfileWarning` appears on more interpreters, which fails test suites that
+  turn warnings into errors: upgrade Python.
+* `atomic=True` on a symbolic link gives a `0600` file (or `permissions=`).
+
+See also *Upgrading from 2.0.2 to 2.1.0* in the engine's
+[UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
 
 ### In 2.0 (coming from 1.0.x)
 
@@ -95,8 +116,8 @@ for reads — see the *Hardening from the security audits* section of the engine
 ## For maintainers
 
 * **Add a KDF profile**: append a frozen-literal entry to `AesCryptor.KDF_PROFILES`
-  and make it the `default`; never edit an existing profile. Compute the
-  known-answer keys with the new profile and add them to `tests/test_kdf.py`,
+  and make it the `default`; never edit an existing profile. Add the
+  new profile to the known-answer test of `tests/test_audit_perverse_2_1_0.py`,
   then add a row to the table above.
 * **Change the cipher**: move the current `_decrypt` logic to
   `_decrypt_suite_1`, implement the new `_encrypt` / `_decrypt` and bump
