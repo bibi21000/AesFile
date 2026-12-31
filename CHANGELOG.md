@@ -8,6 +8,21 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ## [Unreleased]
 
 
+## [3.0.0] - unreleased
+
+### Breaking
+
+- Requires Python >= 3.11 and `cofferfile>=3.0.0,<4`: chunk format 2, `allow_legacy=False`, `nofollow`
+  when writing, the caller's file object is not closed. Files of 1.x and 2.x stay readable.
+
+### Added
+
+- `context` and `anchor` arguments; tar `'a'` mode.
+
+### Changed
+
+- The zstd and tar layers are those of `cofferfile`.
+
 ## [2.1.0] - 2026/12/30
 
 No change of the file format, of the cipher suite or of the key derivation profiles. Includes the

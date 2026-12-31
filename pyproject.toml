@@ -1,7 +1,7 @@
 [project]
 name = "aesfile"
-version = "2.1.0"
-requires-python = ">= 3.9"
+version = "3.0.0"
+requires-python = ">= 3.11"
 readme = "README.md"
 description = "A python xxxFile like ( ie GzipFile, BZ2File, ...) for manipulating AES encrypted files."
 authors = [
@@ -16,7 +16,7 @@ dependencies = [
   "pycryptodome>=3.17",
   # >= 2.1.0: allow_legacy must be a bool, atomic close failures, tarfile
   # warning of 2026, non-blocking sources (audit v7.0).
-  "cofferfile>=2.1.0,<3",
+  "cofferfile>=3.0.0,<4",
 ]
 classifiers = [
   # How mature is this project? Common values are
@@ -35,8 +35,6 @@ classifiers = [
 
   # Specify the Python versions you support here.
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.9",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",

@@ -15,6 +15,19 @@ Three independent things are versioned:
 | cipher suite (algorithm, nonce layout, header authentication) | header word 2 of every chunk | `AesCryptor.SUITE_VERSION` (1) | all versions |
 | key derivation profile | **nowhere** - your application keeps it | strongest profile (3) | all profiles, `derive(profile=n)` |
 
+## Upgrading to 3.0
+
+`aesfile` 3.0 needs Python 3.11+ and `cofferfile` 3. **It reads the files written by 1.x and 2.x** with the
+same keys and KDF profiles; files from before 1.0 need `allow_legacy=True`. 1.x and 2.x can not read what
+3.0 writes (`format_version=1` during a rolling upgrade).
+
+* New defaults: `allow_legacy=False`, symbolic links refused when writing, your `fileobj` stays open.
+* New arguments: `context=` and `anchor=`. Tar `'a'` mode now works (it rewrites the archive).
+* Convert old files: `cofferf convert --cipher aes --key-file KEY FILE...`
+
+The full list is in the engine's
+[UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
+
 ## What changed
 
 ### In 2.1.0 (coming from 2.0.x)

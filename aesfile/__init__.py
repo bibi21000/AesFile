@@ -38,11 +38,13 @@ class AesFile(EncryptFile):
     `aesfile.tar`
     """
 
+    key_args = ('aes_key',)
+
     def __init__(self, filename=None, mode=None, fileobj=None,
             chunk_size=CHUNK_SIZE, write_buffer_size=WRITE_BUFFER_SIZE,
-            aes_key=None, format_version=None, allow_legacy=True,
-            atomic=False, verify_append=True, permissions=None, nofollow=False,
-            max_chunk_size=MAX_CHUNK_SIZE,
+            aes_key=None, format_version=None, allow_legacy=False,
+            atomic=False, verify_append=True, permissions=None, nofollow=None,
+            max_chunk_size=MAX_CHUNK_SIZE, context=None, anchor=None,
         ):
         """Constructor for the AesFile class.
 
@@ -96,11 +98,8 @@ class AesFile(EncryptFile):
             format_version=format_version, allow_legacy=allow_legacy,
             atomic=atomic, verify_append=verify_append,
             permissions=permissions, nofollow=nofollow,
-            max_chunk_size=max_chunk_size)
+            max_chunk_size=max_chunk_size, context=context, anchor=anchor)
 
-    def __repr__(self):
-        s = repr(self.myfileobj)
-        return '<AesFile ' + s[1:-1] + ' ' + hex(id(self)) + '>'
 
 
 class AesCryptor(Cryptor):
@@ -129,7 +128,6 @@ class AesCryptor(Cryptor):
 
     def __init__(self, aes_key=None, **kwargs):
         super().__init__(**kwargs)
-        self._failed = None
         if aes_key is None:
             raise ValueError(f"Invalid aes_key: {aes_key!r}")
         # Fail now, not at the first chunk : the file is already open (and
@@ -144,17 +142,6 @@ class AesCryptor(Cryptor):
         if len(self.aes_key) not in (16, 24, 32):
             raise ValueError("Invalid aes_key: must be 16, 24 or 32 bytes")
 
-    def decrypt(self, data, size=-1):
-        """Decrypt data. After a first error every later call raises: reading
-        again must not skip the chunk which was refused."""
-        if self._failed is not None:
-            raise IntegrityError("The file can not be read further after an error: "
-                f"{self._failed}")
-        try:
-            return super().decrypt(data, size)
-        except BaseException as exc:
-            self._failed = str(exc) or type(exc).__name__
-            raise
 
     KDF_PROFILES = KdfProfiles({
         # Frozen profiles: never edit one, add a new one (see UPGRADING.md).
@@ -256,9 +243,9 @@ def _check_text_args(mode, encoding, errors, newline):
 
 def open(filename, mode="rb", aes_key=None,
          encoding=None, errors=None, newline=None,
-         chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=True,
-         atomic=False, verify_append=True, permissions=None, nofollow=False,
-         max_chunk_size=MAX_CHUNK_SIZE):
+         chunk_size=CHUNK_SIZE, format_version=None, allow_legacy=False,
+         atomic=False, verify_append=True, permissions=None, nofollow=None,
+         max_chunk_size=MAX_CHUNK_SIZE, context=None, anchor=None):
     """Open a AES file in binary or text mode.
 
     The filename argument can be an actual filename (a str or bytes object), or
@@ -313,7 +300,7 @@ def open(filename, mode="rb", aes_key=None,
          format_version=format_version, allow_legacy=allow_legacy,
          atomic=atomic, verify_append=verify_append,
          permissions=permissions, nofollow=nofollow,
-         max_chunk_size=max_chunk_size)
+         max_chunk_size=max_chunk_size, context=context, anchor=anchor)
     if 't' in mode:
         return _AesTextFile(binary, encoding, errors, newline)
     return binary
