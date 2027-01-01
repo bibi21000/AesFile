@@ -11,21 +11,48 @@ Three independent things are versioned:
 
 | what | where stored | written by default | read |
 |------|--------------|--------------------|------|
-| chunk format (integrity of the sequence) | header word 1 of every chunk | `CURRENT_FORMAT_VERSION` (1, set by the engine) | all versions |
+| chunk format (integrity of the sequence) | header word 1 of every chunk | `CURRENT_FORMAT_VERSION` (2, set by the engine) | all versions |
 | cipher suite (algorithm, nonce layout, header authentication) | header word 2 of every chunk | `AesCryptor.SUITE_VERSION` (1) | all versions |
 | key derivation profile | **nowhere** - your application keeps it | strongest profile (3) | all profiles, `derive(profile=n)` |
 
 ## Upgrading to 3.0
 
-`aesfile` 3.0 needs Python 3.11+ and `cofferfile` 3. **It reads the files written by 1.x and 2.x** with the
-same keys and KDF profiles; files from before 1.0 need `allow_legacy=True`. 1.x and 2.x can not read what
-3.0 writes (`format_version=1` during a rolling upgrade).
+`aesfile` 3.0 needs Python 3.11+ and `cofferfile` 3.
 
-* New defaults: `allow_legacy=False`, symbolic links refused when writing, your `fileobj` stays open.
-* New arguments: `context=` and `anchor=`. Tar `'a'` mode now works (it rewrites the archive).
-* Convert old files: `cofferf convert --cipher aes --key-file KEY FILE...`
+### Compatibility
 
-The full list is in the engine's
+| file written by | read by 3.0 | read by 2.x |
+|---|---|---|
+| before 1.0 (format 0) | only with `allow_legacy=True` | see the 2.x notes below |
+| 1.0.x (format 1, suite 0) | yes | yes |
+| 2.0, 2.1 (format 1, suite 1) | yes | yes |
+| 3.0 (format 2) | yes | **no** (`UnsupportedVersionError`) |
+| 3.0 with `format_version=1` | yes | yes |
+
+Keys and KDF profiles do not change.
+
+### Procedure
+
+1. Move to Python 3.11 or later.
+2. Upgrade `aesfile` and `cofferfile` together.
+3. Upgrade **every reader before the first writer**. During a rolling upgrade, write with `format_version=1`.
+4. Convert the files you keep (optional):
+   `cofferf convert --cipher aes --key-file KEY --dry-run FILE...`, then with `--backup` instead of `--dry-run`.
+
+### What may break in your code
+
+| change | what to do |
+|---|---|
+| `allow_legacy` is `False` | convert the legacy files, or pass `allow_legacy=True` |
+| appending to a 1.x / 2.x file with format 2 is refused | convert it, or append with `format_version=1` |
+| `cat a b` of two files is refused | append with mode `'a'` |
+| a second appender raises `BlockingIOError` (POSIX) | retry, or serialise the writers |
+| `close()` leaves your `fileobj` open | close it yourself |
+| symbolic links are refused when writing | pass `nofollow=False` |
+| tar mode `'a'` works and rewrites the archive | remove the handling of `io.UnsupportedOperation` |
+| encrypted chunks are bigger | review a `max_chunk_size` set close to `chunk_size` |
+
+New arguments: `context=` and `anchor=`. The full list is in the engine's
 [UPGRADING.md](https://github.com/bibi21000/CofferFile/blob/main/UPGRADING.md).
 
 ## What changed

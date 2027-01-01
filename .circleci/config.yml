@@ -40,6 +40,7 @@ commands:
           name: Install the project with the extras << parameters.extras >>
           command: |
             pip install cofferfile@git+https://github.com/bibi21000/CofferFile
+            pip install "cofferfile-tests@git+https://github.com/bibi21000/CofferFile#subdirectory=cofferfile-tests"
             pip install --upgrade pip && pip install -e ".[<< parameters.extras >>]"
       - save_cache:
           key: pip-v1-{{ arch }}-{{ checksum "/tmp/python-version" }}-{{ checksum "pyproject.toml" }}
@@ -121,6 +122,7 @@ jobs:
             pip install --upgrade pip tomli packaging
             # cofferfile 3.0.0 is not on PyPI yet: install it from GitHub
             pip install "cofferfile@git+https://github.com/bibi21000/CofferFile"
+            pip install "cofferfile-tests@git+https://github.com/bibi21000/CofferFile#subdirectory=cofferfile-tests"
             python .circleci/min_requirements.py constraints zstd | tee /tmp/min-constraints.txt
             # Remove cofferfile from constraints since we installed it from GitHub
             grep -v "^cofferfile" /tmp/min-constraints.txt > /tmp/min-constraints-no-coffer.txt || true

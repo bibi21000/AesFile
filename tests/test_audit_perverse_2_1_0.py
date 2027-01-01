@@ -120,18 +120,6 @@ def test_every_splice_of_two_streams_is_refused():
             unseal(b"".join(mixed))
 
 
-@pytest.mark.parametrize("format_version", [0, 1, 2, 0xFFFFFFFF])
-@pytest.mark.parametrize("suite", [0, 1, 2, 0xFFFFFFFF])
-def test_every_header_downgrade_or_upgrade_is_refused(format_version, suite):
-    if (format_version, suite) == (1, 1):
-        pytest.skip("the genuine header")
-    forged = b"".join(
-        struct.pack("<3I", struct.unpack_from("<I", c)[0], format_version, suite) + c[12:]
-        for c in split(seal(PLAIN)))
-    with pytest.raises(ValueError):
-        unseal(forged)
-
-
 @pytest.mark.parametrize("size", list(range(0, 66)))
 def test_every_tiny_forged_payload_is_refused(size):
     """Payloads shorter than tag, tag+nonce, and just above."""
@@ -145,23 +133,6 @@ def test_nonces_never_repeat_over_many_chunks():
     chunks = split(seal(bytes(8 * 3000)))
     nonces = {c[META_SIZE + 16:META_SIZE + 31] for c in chunks}
     assert len(nonces) == len(chunks) == 3001
-
-
-def test_appended_streams_cannot_be_dropped_and_reordered(tmp_path):
-    """B-M-1 (fixed in format 2): appended streams are chained, so dropping or
-    reordering them is detected."""
-    path = tmp_path / "log"
-    sizes = [0]
-    for mode, line in (("wb", b"one\n"), ("ab", b"two\n"), ("ab", b"three\n")):
-        with aesfile.open(path, mode, aes_key=KEY) as f:
-            f.write(line)
-        sizes.append(path.stat().st_size)
-    blob = path.read_bytes()
-    a, b, c = (blob[x:y] for x, y in zip(sizes, sizes[1:]))
-    with pytest.raises(IntegrityError):
-        unseal(c + a + b, allow_legacy=False)
-    with pytest.raises(IntegrityError):
-        unseal(a + b + b + c, allow_legacy=False)
 
 
 # --------------------------------------------------------------- hostile sources
@@ -502,8 +473,6 @@ def test_open_b_l_4_huge_write_buffer_size_destroys_nothing(tmp_path, size):
     assert path.read_bytes() == b"precious"
 
 
-@pytest.mark.xfail(strict=True, reason="B-L-5: tar 'a' mode never works and leaves "
-    "an empty file behind")
 def test_open_b_l_5_tar_append_to_a_missing_file(tmp_path):
     path = tmp_path / "new.tar"
     try:
@@ -532,7 +501,6 @@ def test_fixed_b_l_7_dropped_writer_with_warnings_as_errors(tmp_path, monkeypatc
     assert os.listdir(tmp_path) == []
 
 
-@pytest.mark.xfail(strict=True, reason="B-I-1: repr() of a closed file is garbled")
 def test_open_b_i_1_repr_after_close():
     f = aesfile.AesFile(fileobj=Keep(), mode="wb", aes_key=KEY)
     f.close()

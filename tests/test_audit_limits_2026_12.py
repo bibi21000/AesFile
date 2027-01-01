@@ -60,21 +60,6 @@ def _chunks(blob):
 
 # --------------------------------------------------------------------- limits
 
-@pytest.mark.parametrize("size", [0, 1, 99, 100, 101, 199, 200, 201, 500, 501])
-def test_sizes_around_the_chunk_and_write_buffer(size):
-    data = os.urandom(size)
-    blob = _encrypt(data, chunk_size=100)
-    assert _decrypt(blob) == data
-    # every chunk, the end marker included, costs the header plus OVERHEAD
-    assert len(blob) == size + len(_chunks(blob)) * (META + OVERHEAD)
-
-
-def test_max_chunk_size_is_inclusive():
-    blob = _encrypt(b"x" * 100, chunk_size=100)
-    assert _decrypt(blob, max_chunk_size=100 + OVERHEAD) == b"x" * 100
-    with pytest.raises(ValueError, match="too large"):
-        _decrypt(blob, max_chunk_size=100 + OVERHEAD - 1)
-
 
 def test_every_truncation_offset_is_refused():
     blob = _encrypt(b"0123456789" * 5, chunk_size=16)
@@ -114,19 +99,12 @@ def _legacy_suite0(parts):
 def test_strict_mode_refuses_a_downgraded_1_0_file():
     """A-M-2: allow_legacy=False is the only protection of the files written by 1.0.x."""
     blob = _legacy_suite0([b"A" * 10, b"B" * 10, b""])
-    assert _decrypt(blob) == b"A" * 10 + b"B" * 10
+    assert _decrypt(blob, allow_legacy=True) == b"A" * 10 + b"B" * 10
     first = bytearray(_chunks(blob)[0])
     first[4:8] = bytes(4)  # format 1 -> 0, without the key
-    assert _decrypt(bytes(first)).endswith(b"A" * 10)  # accepted by default, cut
+    assert _decrypt(bytes(first), allow_legacy=True).endswith(b"A" * 10)  # accepted by default, cut
     with pytest.raises(LegacyFormatError):
         _decrypt(bytes(first), allow_legacy=False)
-
-
-def test_header_of_a_current_file_can_not_be_downgraded():
-    chunk = bytearray(_chunks(_encrypt(b"data"))[0])
-    chunk[4:12] = bytes(8)  # format 0, suite 0
-    with pytest.raises(AuthenticationError):
-        _decrypt(bytes(chunk))
 
 
 # ------------------------------------------------------------ fixed findings
@@ -218,7 +196,8 @@ def test_reader_stays_failed_after_a_modified_legacy_chunk():
     data = b"".join(bytes([65 + i]) * size for i in range(4))
     blob = bytearray(_encrypt(data, chunk_size=size, format_version=0))
     blob[65536 + 100] ^= 1
-    f = aesfile.AesFile(fileobj=io.BytesIO(bytes(blob)), mode="rb", aes_key=KEY)
+    f = aesfile.AesFile(fileobj=io.BytesIO(bytes(blob)), mode="rb", aes_key=KEY,
+        allow_legacy=True)
     assert f.read(size) == b"A" * size
     with pytest.raises(AuthenticationError):
         f.read(size)

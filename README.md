@@ -175,19 +175,20 @@ Or to compress and crypt
 ## Security
 
 * Read [SECURITY.md](https://github.com/bibi21000/AesFile/blob/main/SECURITY.md): how to report a vulnerability, what is protected and what is not.
-* **Upgrading to 2.1.0**: files and keys are unchanged; some behaviours change
-  ([UPGRADING.md](https://github.com/bibi21000/AesFile/blob/main/UPGRADING.md)).
-* **Append mode**: without the key, whole appended sessions can still be removed, reordered
-  or replayed. Read *What is protected* in SECURITY.md before using it for a log.
-* **Upgrading from 1.x**: 2.0 is a major release, the files it writes can not be read by 1.0.x
-  ([UPGRADING.md](https://github.com/bibi21000/AesFile/blob/main/UPGRADING.md)).
+* **3.0 is a major release**: it needs Python 3.11+ and `cofferfile` 3, and the files it writes can not be
+  read by 1.x or 2.x. Read [UPGRADING.md](https://github.com/bibi21000/AesFile/blob/main/UPGRADING.md) first.
+* Files written by 1.x and 2.x are read with the same keys. Files from before 1.0 are refused unless
+  `allow_legacy=True`: use it only for files whose origin you trust.
+* Files written by 1.0.x have unauthenticated chunk headers: convert them with `cofferf convert`.
 * Opening a file you do not trust: lower `max_chunk_size`, and do not act on the data before the end
   of the file was read without error.
-* Extracting an untrusted tar archive needs the latest patch release of a maintained Python
-  branch: bypasses of the `tarfile` filters were still being fixed in 2026.
-* Files written by 1.0.x can be altered without the key with the default settings: read them
-  with `allow_legacy=False` and rewrite them.
-* Close your writers (`with` or `close()`): one left open is aborted, not sealed.
+* Use `context=` to bind a file to its name, and `anchor=` to detect a replaced file or removed sessions.
+* Writing: use a `with` block. A writer which failed or was not closed is never sealed.
+* Appending chains the sessions; a second appender raises `BlockingIOError` (POSIX only).
+* Tar mode `'a'` rewrites the archive (room for a second copy is needed).
+* `close()` leaves the file object you passed in open.
+* Writing through a symbolic link is refused, unless `nofollow=False` or `atomic=True`.
+* Extracting an untrusted tar archive needs the latest patch release of a maintained Python.
 
 Look at documentation : https://bibi21000.github.io/AesFile/
 

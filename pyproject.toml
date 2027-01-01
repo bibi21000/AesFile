@@ -47,7 +47,7 @@ classifiers = [
 aes = "aesfile:AesCryptor"
 
 [project.optional-dependencies]
-test = ["pytest", "coverage[toml]", "pytest-cov", "pytest-xdist",
+test = ["cofferfile-tests>=3.0.0,<4", "pytest", "coverage[toml]", "pytest-cov", "pytest-xdist",
  "pytest-random-order", "pytest-mock", "ruff", "bandit"]
 build = ["build", 'twine']
 zstd = ["pyzstd"]

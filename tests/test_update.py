@@ -174,26 +174,6 @@ def test_derive_normalization_is_opt_in():
     assert derive("pw", salt=salt, **LIGHT)[1] == derive(b"pw", salt=salt, **LIGHT)[1]
 
 
-def test_header_is_authenticated(key):
-    """Relabelling the chunks as legacy (format 0) fails the authentication
-    instead of silently skipping the checks of the sequence."""
-    import struct
-    import cofferfile
-    buf = KeepBytesIO()
-    with aesfile.open(buf, "wb", aes_key=key, chunk_size=100) as f:
-        f.write(b"a" * 450)
-    blob, pos, out = buf.getvalue(), 0, []
-    while pos < len(blob):
-        head = list(struct.unpack_from("<8I", blob, pos))
-        end = pos + cofferfile.META_SIZE + head[0]
-        head[1] = 0
-        out.append(struct.pack("<8I", *head) + blob[pos + cofferfile.META_SIZE:end])
-        pos = end
-    with pytest.raises(AuthenticationError):
-        with aesfile.open(io.BytesIO(b"".join(out)), "rb", aes_key=key) as f:
-            f.read()
-
-
 def test_suite_0_files_are_still_readable(key):
     """Files written before the header was authenticated (suite 0)."""
     from aesfile import AesCryptor

@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 - The zstd and tar layers are those of `cofferfile`.
 
+### Tests and documentation
+
+- The behaviour shared by the cipher packages is tested by `cofferfile_tests`
+  (`tests/test_contract.py`), with the golden files of the releases before 1.0, 1.x, 2.0 and 2.1.
+- README, UPGRADING and the documented chunk sizes are updated for format 2.
+
+
 ## [2.1.0] - 2026/12/30
 
 No change of the file format, of the cipher suite or of the key derivation profiles. Includes the
