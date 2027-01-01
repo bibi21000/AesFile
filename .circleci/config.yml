@@ -119,8 +119,12 @@ jobs:
           name: Install the lowest supported dependencies
           command: |
             pip install --upgrade pip tomli packaging
+            # cofferfile 3.0.0 is not on PyPI yet: install it from GitHub
+            pip install "cofferfile@git+https://github.com/bibi21000/CofferFile"
             python .circleci/min_requirements.py constraints zstd | tee /tmp/min-constraints.txt
-            pip install -c /tmp/min-constraints.txt -e ".[zstd,test]"
+            # Remove cofferfile from constraints since we installed it from GitHub
+            grep -v "^cofferfile" /tmp/min-constraints.txt > /tmp/min-constraints-no-coffer.txt || true
+            pip install -c /tmp/min-constraints-no-coffer.txt -e ".[zstd,test]"
       - run:
           name: Check that the lower bounds are really the ones tested
           command: python .circleci/min_requirements.py check zstd
@@ -184,9 +188,9 @@ workflows:
           requires: [lint]
           matrix:
             parameters:
-              python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+              python-version: ["3.11", "3.12", "3.13", "3.14"]
       - test_min:
           requires: [lint]
-          python-version: "3.9"
+          python-version: "3.11"
       - build:
           requires: [lint, test, test_min]

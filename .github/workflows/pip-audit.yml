@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+        python-version: ["3.11", "3.12", "3.13", "3.14"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -49,14 +49,12 @@ jobs:
       - name: Install the project and pip-audit
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ".[zstd]"
+          # Install cofferfile from GitHub (3.0.0 is not on PyPI yet)
+          python -m pip install "cofferfile@git+https://github.com/bibi21000/CofferFile"
+          python -m pip install -e ".[zstd]"
           # The project itself is not on PyPI at this version: audit its dependencies only.
           python -m pip freeze --exclude aesfile > requirements-audit.txt
-          if python -c "import sys; raise SystemExit(sys.version_info < (3, 10))"; then
-            python -m pip install "pip-audit==2.10.1"
-          else
-            python -m pip install "pip-audit==2.9.0"
-          fi
+          python -m pip install "pip-audit==2.10.1"
 
       - name: pip-audit
         run: |

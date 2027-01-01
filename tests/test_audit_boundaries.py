@@ -137,12 +137,14 @@ def test_a_single_chunk_cannot_be_dropped_swapped_or_replayed():
             dec(b"".join(forged))
 
 
-def test_whole_streams_can_be_spliced_and_reordered_characterization():
-    """v2-C-4 (engine, Low): each stream only proves itself, so streams of other
-    files written with the same key can be inserted, and streams reordered."""
+def test_whole_streams_cannot_be_spliced_and_reordered():
+    """v2-C-4 (fixed in format 2): streams are chained, so splicing or reordering
+    streams from different files is detected."""
     a, b = enc(b"A" * 100), enc(b"B" * 100)
-    assert dec(a + b) == b"A" * 100 + b"B" * 100
-    assert dec(b + a) == b"B" * 100 + b"A" * 100
+    with pytest.raises(IntegrityError):
+        dec(a + b)
+    with pytest.raises(IntegrityError):
+        dec(b + a)
 
 
 def test_reader_returning_one_byte_per_read():
@@ -170,9 +172,10 @@ def test_partial_downgrade_is_refused_by_default(fmt, suite):
 
 def test_downgrade_00_is_refused_by_default():
     """AesFile passes the chunk header as AEAD associated data: rewriting both header
-    words fails the authentication even with the default allow_legacy=True."""
+    words fails the authentication (tested with allow_legacy=True to reach the
+    authentication step)."""
     with pytest.raises(AuthenticationError):
-        dec(rewrite_headers(enc(), 0, 0))
+        dec(rewrite_headers(enc(), 0, 0), allow_legacy=True)
 
 
 # ---------------------------------------------------------------- the key
