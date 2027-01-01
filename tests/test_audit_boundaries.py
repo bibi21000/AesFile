@@ -172,9 +172,10 @@ def test_partial_downgrade_is_refused_by_default(fmt, suite):
 
 def test_downgrade_00_is_refused_by_default():
     """AesFile passes the chunk header as AEAD associated data: rewriting both header
-    words fails the authentication even with the default allow_legacy=True."""
+    words fails the authentication (tested with allow_legacy=True to reach the
+    authentication step)."""
     with pytest.raises(AuthenticationError):
-        dec(rewrite_headers(enc(), 0, 0))
+        dec(rewrite_headers(enc(), 0, 0), allow_legacy=True)
 
 
 # ---------------------------------------------------------------- the key
