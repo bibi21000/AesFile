@@ -147,10 +147,9 @@ def test_nonces_never_repeat_over_many_chunks():
     assert len(nonces) == len(chunks) == 3001
 
 
-def test_documented_limit_appended_streams_can_be_dropped_and_reordered(tmp_path):
-    """B-M-1: a design limit of the format, not a defect of the reader. This test
-    fails if the engine ever starts to authenticate the list of streams: the
-    documentation must then be updated."""
+def test_appended_streams_cannot_be_dropped_and_reordered(tmp_path):
+    """B-M-1 (fixed in format 2): appended streams are chained, so dropping or
+    reordering them is detected."""
     path = tmp_path / "log"
     sizes = [0]
     for mode, line in (("wb", b"one\n"), ("ab", b"two\n"), ("ab", b"three\n")):
@@ -159,9 +158,10 @@ def test_documented_limit_appended_streams_can_be_dropped_and_reordered(tmp_path
         sizes.append(path.stat().st_size)
     blob = path.read_bytes()
     a, b, c = (blob[x:y] for x, y in zip(sizes, sizes[1:]))
-    assert unseal(a + b, allow_legacy=False) == b"one\ntwo\n"
-    assert unseal(c + a + b, allow_legacy=False) == b"three\none\ntwo\n"
-    assert unseal(a + b + b + c, allow_legacy=False) == b"one\ntwo\ntwo\nthree\n"
+    with pytest.raises(IntegrityError):
+        unseal(c + a + b, allow_legacy=False)
+    with pytest.raises(IntegrityError):
+        unseal(a + b + b + c, allow_legacy=False)
 
 
 # --------------------------------------------------------------- hostile sources
