@@ -456,8 +456,6 @@ def test_allow_legacy_accepts_only_a_bool(module, value):
 
 # -------------------------------------------- findings of audit v7, open and fixed
 
-@pytest.mark.xfail(strict=True, raises=ValueError, reason="B-L-1: a reader keeps "
-    "a reference to the caller's mutable key")
 def test_open_b_l_1_reader_survives_the_wiping_of_the_key():
     key = bytearray(KEY)
     size = 4 * max(io.DEFAULT_BUFFER_SIZE, 64 * 1024)  # 3.14 has a bigger buffer
@@ -495,8 +493,6 @@ def test_fixed_b_l_3_the_caller_receives_the_original_errno(layer):
     assert info.value.errno == errno.ENOSPC
 
 
-@pytest.mark.xfail(strict=True, reason="B-L-4: a huge write_buffer_size fails after "
-    "the file was truncated")
 @pytest.mark.parametrize("size", [2 ** 62, sys.maxsize + 1])
 def test_open_b_l_4_huge_write_buffer_size_destroys_nothing(tmp_path, size):
     path = tmp_path / "f"
@@ -516,8 +512,6 @@ def test_open_b_l_5_tar_append_to_a_missing_file(tmp_path):
         assert not path.exists()
 
 
-@pytest.mark.xfail(strict=True, reason="B-L-6: an exception in the with block of a "
-    "TarFile leaves the file open")
 def test_open_b_l_6_tar_with_block_closes_the_file_on_error(tmp_path):
     with pytest.raises(KeyError):
         with aesfile.tar.TarFile(str(tmp_path / "a.tar"), "w", aes_key=KEY,
