@@ -16,6 +16,7 @@ from pathlib import Path
 from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 try:
     import tomllib
@@ -73,7 +74,8 @@ def main(argv):
         except PackageNotFoundError:
             found = None
         print(f"{name}: lowest {low}, installed {found}")
-        if found != low:
+        # "1.16" and "1.16.0" are the same version
+        if found is None or Version(found) != Version(low):
             failures.append(f"{name}: {found} installed, {low} expected")
     wanted = lower_bound(SpecifierSet(project.get("requires-python", "")))
     if wanted:
