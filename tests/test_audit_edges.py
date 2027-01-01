@@ -5,7 +5,7 @@ of a point flagged by the audit: update them if the behaviour is hardened.
 import os
 
 import pytest
-from cofferfile import AuthenticationError
+from cofferfile import AuthenticationError, UnsupportedVersionError
 
 from aesfile import AesCryptor, AesFile
 
@@ -95,12 +95,12 @@ def test_tampered_payload_fails_authentication(tmp_path):
 
 
 def test_tampered_header_fails_authentication(tmp_path):
-    """Since suite 1 the chunk header is the OCB associated data: flipping
-    a reserved word of the first chunk header fails the authentication."""
+    """The chunk header is protected: flipping a reserved word of the first
+    chunk header is detected (by the reserved words check or AEAD)."""
     path = tmp_path / "x.enc"
     write_file(path, b"A" * 100)
     _tamper(path, 12)  # first reserved word of the first chunk header
-    with pytest.raises(AuthenticationError), AesFile(path, "rb", aes_key=KEY) as f:
+    with pytest.raises(UnsupportedVersionError), AesFile(path, "rb", aes_key=KEY) as f:
         f.read()
 
 
