@@ -16,7 +16,7 @@ dependencies = [
   "pycryptodome>=3.17",
   # >= 2.1.0: allow_legacy must be a bool, atomic close failures, tarfile
   # warning of 2026, non-blocking sources (audit v7.0).
-  "cofferfile>=3.0.0,<4",
+  "cofferfile>=3.0.1,<4",
 ]
 classifiers = [
 

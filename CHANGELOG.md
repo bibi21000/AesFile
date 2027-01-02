@@ -7,12 +7,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+
+## [3.0.1] - 2027/01/02
+
 ### Security
 
 - Added security audit report v8.0 to `AUDITS.md` (aligned with cofferfile 3.0 engine fixes v11-C-1, v11-C-2).
 
 
-## [3.0.0] - unreleased
+## [3.0.0] - 2027/01/01
 
 ### Breaking
 
