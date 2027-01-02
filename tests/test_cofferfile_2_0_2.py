@@ -614,16 +614,21 @@ def test_small_reads_keep_the_memory_bounded():
     import tracemalloc
     data = os.urandom(1 << 20) * 4
     blob = encrypt(data, 64 * 1024)
-    gc.collect()
-    tracemalloc.start()
-    try:
-        total = 0
-        with AesFile(fileobj=io.BytesIO(blob), mode="rb", aes_key=KEY) as f:
-            while piece := f.read(8192):
-                total += len(piece)
-        peak = tracemalloc.get_traced_memory()[1]
-    finally:
-        tracemalloc.stop()
+    # tracemalloc counts every thread of the process (xdist sends its reports from one):
+    # a leak shows at every attempt, such a spike in one only, so keep the smallest peak
+    peaks = []
+    for _ in range(3):
+        gc.collect()
+        tracemalloc.start()
+        try:
+            total = 0
+            with AesFile(fileobj=io.BytesIO(blob), mode="rb", aes_key=KEY) as f:
+                while piece := f.read(8192):
+                    total += len(piece)
+            peaks.append(tracemalloc.get_traced_memory()[1])
+        finally:
+            tracemalloc.stop()
+    peak = min(peaks)
     assert total == len(data)
     # the blob is held by the test (4 MiB): what the reader adds stays about a chunk
     assert peak < 3 * (1 << 20)
