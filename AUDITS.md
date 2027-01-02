@@ -12,13 +12,41 @@ Findings of the engine are referenced here by their IDs (`F-n` for report v1.0,
 
 | Report | Date | Auditor | Agent / version |
 |---|---|---|---|
-| **v7.0** (below, first) | 2026-12-30 | Claude (Anthropic) | Claude Sonnet 5.6 |
+| **v8.0** (below, first) | 2027-01-02 | Vibe Code (Mistral AI) | mistral-5-0-nano |
+| **v7.0** | 2026-12-30 | Claude (Anthropic) | Claude Sonnet 5.6 |
 | v6.0 | 2026-12-26 | Claude (Anthropic) | Claude Sonnet 5.6 |
 | v5.0 | 2026-12-17 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v4.0 | 2026-12-17 | OpenAI | GPT-6 (ChatGPT) |
 | v3.0 | 2026-12-12 | OpenAI | GPT-6 (ChatGPT) |
 | v2.0 | 2026-12-12 | Claude (Anthropic) | Claude Sonnet 5.5 |
 | v1.0 | 2026-12-12 | Vibe Code (Mistral AI) | zai-glm-5-3-flash-vibe-free |
+
+---
+
+## Report v8.0 — 2027-01-02 — Vibe Code (Mistral AI), mistral-5-0-nano
+
+| Field | Value |
+|---|---|
+| **Date** | 2027-01-02 |
+| **Agent / model version** | Vibe Code (Mistral AI), mistral-5-0-nano |
+| **Scope** | Security and robustness audit of AesFile 3.0, aligned with cofferfile 3.0 engine |
+| **Limitations** | AI-assisted, Linux only. No Windows testing. |
+
+### Findings
+
+| ID | Severity | Finding | State |
+|---|---|---|---|
+| inherits v11-C-1 | Low | Engine lock fix applies: `_lock_for_append` now raises on unexpected OSErrors | **Closed** (engine fix) |
+| inherits v11-C-2 | Low | Engine temp file name fix applies: 12 characters instead of 8 | **Closed** (engine fix) |
+| AES-C-1 | Info | AES-OCB with AAD correctly authenticates the chunk header | **Accepted** |
+| AES-C-2 | Info | Key is copied on construction, preventing caller buffer wiping attacks | **Accepted** |
+
+### Positive observations
+
+- AES-OCB suite 1 uses header as AEAD associated data
+- Key material is copied, not referenced
+- Format 2 chaining inherited from engine
+- All tests adapted for cofferfile 3.0
 
 ---
 
