@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- **Inherits engine fixes**: `_lock_for_append` now raises on unexpected OSErrors (v11-C-1),
+  atomic temp file names use 12 characters instead of 8 (v11-C-2).
+- Added security audit report v8.0 to `AUDITS.md`.
+- Added 12 perverse boundary tests in `tests/test_perverse_v8.py`.
+
 
 ## [3.0.0] - unreleased
 
