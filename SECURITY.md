@@ -96,7 +96,7 @@ Open in 2.1.0 (audit v7.0 in [AUDITS.md](AUDITS.md)). None lets data be read or 
   the reader is closed (B-L-1).
 * Do not take `write_buffer_size` from untrusted input: a huge value empties the file
   opened in `'w'` mode without `atomic=True` (B-L-4).
-* `aesfile.tar` does not support the `'a'` mode (B-L-5), and an exception in its `with`
+* With `aesfile.tar`, an exception in its `with`
   block leaves the file open until the object is dropped (B-L-6).
 * Do not write from both sides of a `fork()` with one open writer: the file becomes
   unreadable.
